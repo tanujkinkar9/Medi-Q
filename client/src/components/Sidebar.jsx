@@ -1,49 +1,58 @@
-function Sidebar ({ activeLink }) {
-    return (
-        <aside className="w-60 bg-white flex flex-col"
-        style={{borderRight:'1px solid #ede9fb'}}>
-            {/*Logo*/}
-            <div className="px-6 py-5" style={{borderBottom: '1px solid #ede9fb'}}>
-            <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl flex items-center justify-center"
-                style={{background: '#7c3aed'}}>
-                    <span className="text-white text-lg">🏥</span>
-                </div>
-            <div>
-            <p className="font-bold text-sm" style={{color:'#7c3aed'}}>Medi-Q</p>
-            <p className="text-xs text-gray-400">Central Clinic Admin</p>
-            </div>
-            </div>
-            </div>
+import { useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { useAuth } from '../auth/useAuth'
 
-              {/* Nav Links */}
-      <nav className="flex flex-col gap-1 px-3 py-4 flex-1">
-        {['Dashboard', 'Live Queue', 'Patients', 'Staff Management', 'Reports'].map((link) => (
-          <a key={link} href="#"
-            className="flex items-center gap-3 px-3 py-2 rounded-xl text-sm"
-            style={activeLink === link
-              ? {background: '#7c3aed', color: 'white', fontWeight: '600'}
-              : {color: '#6b7280'}}>
-            {link}
-          </a>
+function Sidebar({ activeLink }) {
+  const { user, logout } = useAuth()
+  const navigate = useNavigate()
+  const [error, setError] = useState('')
+  const links = user?.role === 'platform-admin'
+    ? [['Clinics', '/platform']]
+    : user?.role === 'clinic-admin'
+      ? [['Staff Management', '/staffmanagement'], ['Reception dashboard', '/receptionist']]
+      : user?.role === 'doctor'
+        ? [['Doctor Queue', '/doctor']]
+        : [['Reception dashboard', '/receptionist']]
+
+  const handleLogout = async () => {
+    setError('')
+    try {
+      await logout()
+      navigate('/login', { replace: true })
+    } catch (logoutError) {
+      setError(logoutError.response?.data?.message || 'Unable to sign out. Please try again.')
+    }
+  }
+
+  return (
+    <aside className="w-full bg-white flex flex-col shrink-0 border-b border-purple-100 lg:w-60 lg:min-h-screen lg:border-b-0 lg:border-r">
+      <div className="px-6 py-5" style={{ borderBottom: '1px solid #ede9fb' }}>
+        <p className="font-bold text-sm" style={{ color: '#7c3aed' }}>Medi-Q</p>
+        <p className="text-xs text-gray-500 mt-1">{user?.clinic?.name || 'Platform administration'}</p>
+        <p className="text-xs text-gray-400">{user?.name} · {user?.role}</p>
+      </div>
+      <nav className="flex flex-wrap gap-1 px-3 py-3 lg:flex-col lg:py-4 lg:flex-1" aria-label="Staff navigation">
+        {links.map(([label, path]) => (
+          <Link
+            key={path}
+            to={path}
+            className="px-3 py-2 rounded-xl text-sm"
+            style={activeLink === label || (label === 'Reception dashboard' && activeLink === 'Reception Queue')
+              ? { background: '#7c3aed', color: 'white', fontWeight: '600' }
+              : { color: '#6b7280' }}
+          >
+            {label}
+          </Link>
         ))}
       </nav>
-
-      {/* Bottom */}
-      <div className="px-3 py-4" style={{borderTop: '1px solid #ede9fb'}}>
-        <a href="#" className="flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-semibold text-red-500 mb-2"
-          style={{background: '#fef2f2'}}>
-          🔔 Urgent Alert
-        </a>
-        <a href="#" className="flex items-center gap-3 px-3 py-2 rounded-xl text-sm text-gray-500">
-          ❓ Support
-        </a>
-        <a href="#" className="flex items-center gap-3 px-3 py-2 rounded-xl text-sm text-gray-500">
-          ⚙️ Settings
-        </a>
+      <div className="px-3 py-3 lg:py-4" style={{ borderTop: '1px solid #ede9fb' }}>
+        {error && <p role="alert" className="text-xs text-red-700 mb-2">{error}</p>}
+        <button onClick={handleLogout} className="w-full text-left px-3 py-2 rounded-xl text-sm text-red-600 hover:bg-red-50">
+          Sign out
+        </button>
       </div>
-        </aside>
-    )
+    </aside>
+  )
 }
 
 export default Sidebar

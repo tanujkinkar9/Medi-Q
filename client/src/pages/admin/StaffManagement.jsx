@@ -1,373 +1,202 @@
+import { useCallback, useEffect, useState } from 'react'
+import Sidebar from '../../components/Sidebar'
+import api from '../../api'
+
 function StaffManagement() {
-    return (
-        <div className="flex min-h-screen" style={{background:'#faf9ff'}}>
+  const [staff, setStaff] = useState([])
+  const [invitations, setInvitations] = useState([])
+  const [email, setEmail] = useState('')
+  const [role, setRole] = useState('doctor')
+  const [inviteUrl, setInviteUrl] = useState('')
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [submitting, setSubmitting] = useState(false)
+  const [updatingStaffId, setUpdatingStaffId] = useState('')
+  const [revokingInvitationId, setRevokingInvitationId] = useState('')
 
-         {/* Left sidebar*/}
-         <aside className="w-60 bg-white flex flex-col"
-         style={{borderRight:'1px solid #ede9fb'}}>
-            {/*Logo*/}
-           <div className="px-6 py-5" style={{borderBottom:'1px solid #ede9fb'}}>
-           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl flex items-center justify-center"
-            style={{background:'#7c3aed'}}>
-                <span className="text-white text-lg">🏥</span>
-            </div>
-           <div>
-           <p className="font-bold text-sm" style={{color:'#7c3aed'}}>MediQueue Pro</p>
-           <p className="text-xs text-gray-400">Central Clinic Admin</p>
-           </div>
-           </div>
-           </div>
+  const loadStaff = useCallback(async () => {
+    try {
+      const { data } = await api.get('/admin/staff')
+      setStaff(data.staff)
+      setInvitations(data.invitations)
+      setError('')
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || 'Unable to load staff.')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
 
-           {/*Nav Links*/}
-           <nav className="flex flex-col gap-1 px-3 py-4 flex-1">
-            <a href="#" className="flex items-center gap-3 px-3 py-2 rounded-xl text-sm text-gray-500">
-                📊 Dashboard
-            </a>
-            <a href="#" className="flex items-center gap-3 px-3 py-2 rounded-xl text-sm text-gray-500">
-                📋 Live Queue
-            </a>
-            <a href="#" className="flex items-center gap-3 px-3 py-2 rounded-xl text-sm text-gray-500">
-                👥 Patients
-            </a>
-            <a href="#" className="flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-semibold text-white"
-            style={{background:'#7c3aed'}}>
-                 👔 Staff Management
-            </a>
-            <a href="#" className="flex items-center gap-3 px-3 py-2 rounded-xl text-sm text-gray-500">
-                📈 Reports
-            </a>
-           </nav>
+  useEffect(() => {
+    let active = true
+    api.get('/admin/staff')
+      .then(({ data }) => {
+        if (active) {
+          setStaff(data.staff)
+          setInvitations(data.invitations)
+          setError('')
+        }
+      })
+      .catch((requestError) => {
+        if (active) {
+          setError(requestError.response?.data?.message || 'Unable to load staff.')
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false)
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
-           {/*Bottom Links*/}
-           <div className="px-3 py-4" style={{borderTop:'1px solid #ede9fb'}}>
-            <a href="#" className="flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-semibold text-red-500 mb-2"
-            style={{background:'#fef2f2'}}>
-            ⚠️ Urgent Alert
-            </a>
-            <a href="#" className="flex items-center gap-3 px-3 py-2 rounded-xl text-sm text-gray-500">
-                ❓ Support
-            </a>
-            <a href="#" className="flex items-center gap-3 px-3 py-2 rounded-xl text-sm text-gray-500">
-                 ⚙️ Settings
-            </a>
-           </div>
-         </aside>
+  const handleInvite = async (event) => {
+    event.preventDefault()
+    setError('')
+    setInviteUrl('')
+    setSubmitting(true)
+    try {
+      const { data } = await api.post('/admin/staff', { email, role })
+      setInviteUrl(data.invitation.url)
+      setEmail('')
+      await loadStaff()
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || 'Unable to create staff invitation.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
 
-        {/*Main Content*/}
-        <div className="flex-1 flex flex-col">
-            {/*Top Header*/}
-            <div className="flex items-center justify-between px-8 py-6">
-                <div>
-                    <h1 className="text-3xl font-extrabold text-gray-900">Staff Management</h1>
-                    <p className="text-sm text-gray-500 mt-1">Manage medical professionals and clinical operations.</p>
+  const handleToggleStaff = async (member) => {
+    const active = !member.active
+    if (!active && !window.confirm(`Deactivate ${member.name}? They will lose access to this clinic.`)) {
+      return
+    }
+
+    setError('')
+    setUpdatingStaffId(member._id)
+    try {
+      await api.patch(`/admin/staff/${encodeURIComponent(member._id)}/active`, { active })
+      await loadStaff()
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || 'Unable to update this staff account.')
+    } finally {
+      setUpdatingStaffId('')
+    }
+  }
+
+  const handleRevokeInvitation = async (invitation) => {
+    if (!window.confirm(`Revoke the invitation for ${invitation.email}? Its link will stop working.`)) {
+      return
+    }
+
+    setError('')
+    setRevokingInvitationId(invitation._id)
+    try {
+      await api.delete(`/admin/staff/invitations/${encodeURIComponent(invitation._id)}`)
+      await loadStaff()
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || 'Unable to revoke this invitation.')
+    } finally {
+      setRevokingInvitationId('')
+    }
+  }
+
+  return (
+    <div className="flex min-h-screen flex-col lg:flex-row" style={{ background: '#faf9ff' }}>
+      <Sidebar activeLink="Staff Management" />
+      <main className="min-w-0 flex-1 p-5 sm:p-6 lg:p-10">
+        <h1 className="text-3xl font-bold text-gray-900">Staff management</h1>
+        <p className="text-gray-500 mt-1 mb-7">Invite clinic staff. Each link expires after 48 hours and can be used once.</p>
+        {error && <p role="alert" className="mb-4 p-3 rounded-lg bg-red-50 text-red-700">{error}</p>}
+        {inviteUrl && (
+          <section className="p-5 mb-6 rounded-xl bg-green-50 border border-green-200">
+            <h2 className="font-semibold text-green-900">Invitation created. Share this link securely.</h2>
+            <p className="text-sm text-green-800 mt-1">Email delivery is not configured. This link is shown only once.</p>
+            <input readOnly value={inviteUrl} aria-label="One-time staff invitation link" className="w-full mt-3 p-3 rounded-lg bg-white border border-green-200" onFocus={(event) => event.target.select()} />
+          </section>
+        )}
+        <div className="grid gap-6 xl:grid-cols-[minmax(18rem,1fr)_minmax(0,2fr)]">
+          <form onSubmit={handleInvite} className="bg-white rounded-2xl p-6 h-fit" style={{ border: '1px solid #ede9fb' }}>
+            <h2 className="font-semibold text-gray-900 mb-4">Invite staff member</h2>
+            <label htmlFor="staff-email" className="block text-sm font-medium mb-1">Email address</label>
+            <input id="staff-email" type="email" required maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} className="w-full p-3 rounded-lg mb-4 border border-purple-100" />
+            <label htmlFor="staff-role" className="block text-sm font-medium mb-1">Role</label>
+            <select id="staff-role" value={role} onChange={(event) => setRole(event.target.value)} className="w-full p-3 rounded-lg mb-5 border border-purple-100">
+              <option value="doctor">Doctor</option>
+              <option value="receptionist">Receptionist</option>
+            </select>
+            <button type="submit" disabled={submitting} className="w-full py-3 rounded-lg text-white font-semibold disabled:opacity-60" style={{ background: '#7c3aed' }}>
+              {submitting ? 'Creating…' : 'Create staff invitation'}
+            </button>
+          </form>
+          <div className="grid gap-6">
+            <section className="bg-white rounded-2xl overflow-hidden" style={{ border: '1px solid #ede9fb' }}>
+              <h2 className="font-semibold p-5">Staff accounts</h2>
+              {loading ? <p className="p-5 text-gray-500">Loading…</p> : staff.length ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left">
+                    <thead className="bg-purple-50 text-xs uppercase text-gray-500">
+                      <tr><th className="px-5 py-3">Name</th><th className="px-5 py-3">Email</th><th className="px-5 py-3">Role</th><th className="px-5 py-3">Status</th><th className="px-5 py-3">Access</th></tr>
+                    </thead>
+                    <tbody>
+                      {staff.map((member) => (
+                        <tr key={member._id} className="border-t border-gray-100">
+                          <td className="px-5 py-4 font-medium">{member.name}</td>
+                          <td className="px-5 py-4">{member.email}</td>
+                          <td className="px-5 py-4 capitalize">{member.role.replace('-', ' ')}</td>
+                          <td className="px-5 py-4">{member.active ? 'Active' : 'Disabled'}</td>
+                          <td className="px-5 py-4">
+                            {['doctor', 'receptionist'].includes(member.role) && (
+                              <button
+                                type="button"
+                                disabled={updatingStaffId === member._id}
+                                onClick={() => handleToggleStaff(member)}
+                                className={`text-sm font-semibold disabled:opacity-50 ${member.active ? 'text-red-700' : 'text-green-700'}`}
+                              >
+                                {updatingStaffId === member._id
+                                  ? 'Saving…'
+                                  : member.active ? 'Deactivate' : 'Reactivate'}
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-                <div className="flex items-center gap-4">
-                    <span className="text-gray-400 text-lg">🔔</span>
-                    <div className="flex items-center gap-2 pl-2 pr-4 py-1.5 rounded-full bg-white"
-                    style={{border:'1px solid #ede9fb'}}>
-                        <div className="w-8 h-8 rounded-full bg-gray-200"></div>
-                        <span className="text-sm font-semibold text-gray-900">Dr. Sarah Chen</span>
-                    </div>
-                </div>
-            </div>
-
-            {/*Page Content*/}
-            <div className="px-8 pb-8 flex flex-col gap-6">
-
-                {/*Stat Cards*/}
-                <div className="grid grid-cols-3 gap-6">
-                    <div className="bg-white rounded-2xl p-6" style={{border:'1px solid #ede9fb'}}>
-                        <div className="flex items-center justify-between mb-6">
-                            <div className="w-10 h-10 rounded-xl flex items-center justify-center"
-                            style={{background:'#f3effe'}}>
-                                <span>➕</span>
-                            </div>
-                            <span className="text-xs font-semibold text-green-600">+12% vs last week</span>
-                        </div>
-                        <p className="text-sm text-gray-500 mb-1">Total Patients Today</p>
-                        <p className="text-4xl font-extrabold" style={{color:'#7c3aed'}}>184</p>
-                    </div>
-
-                    <div className="bg-white rounded-2xl p-6" style={{border:'1px solid #ede9fb'}}>
-                        <div className="flex items-center justify-between mb-6">
-                            <div className="w-10 h-10 rounded-xl flex items-center justify-center"
-                            style={{background:'#f3effe'}}>
-                                <span>🕐</span>
-                            </div>
-                            <span className="text-xs font-semibold text-green-600">-3m improvement</span>
-                        </div>
-                        <p className="text-sm text-gray-500 mb-1">Avg. Wait Time</p>
-                        <p className="text-4xl font-extrabold" style={{color:'#7c3aed'}}>14<span className="text-xl font-bold">m</span></p>
-                    </div>
-
-                    <div className="bg-white rounded-2xl p-6" style={{border:'1px solid #ede9fb'}}>
-                        <div className="flex items-center justify-between mb-6">
-                            <div className="w-10 h-10 rounded-xl flex items-center justify-center"
-                            style={{background:'#fff1e6'}}>
-                                <span>📈</span>
-                            </div>
-                            <span className="text-xs font-semibold text-gray-400">10:00 - 11:30</span>
-                        </div>
-                        <p className="text-sm text-gray-500 mb-1">Peak Hour</p>
-                        <p className="text-4xl font-extrabold" style={{color:'#b45309'}}>10 AM</p>
-                    </div>
-                </div>
-
-                {/*Middle Row: Active Staff + System Settings*/}
-                <div className="flex gap-6 items-start">
-
-                    {/*Active Staff*/}
-                    <div className="flex-1 bg-white rounded-2xl" style={{border:'1px solid #ede9fb'}}>
-                        <div className="flex items-center justify-between p-6">
-                            <h3 className="text-xl font-bold text-gray-900">Active Staff</h3>
-                            <button className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold text-white"
-                            style={{background:'#7c3aed'}}>
-                                + Add Staff
-                            </button>
-                        </div>
-
-                        <table className="w-full">
-                            <thead>
-                                <tr style={{borderTop:'1px solid #ede9fb', borderBottom:'1px solid #ede9fb', background:'#faf9ff'}}>
-                                    <th className="text-left text-xs font-semibold text-gray-400 px-6 py-3">NAME</th>
-                                    <th className="text-left text-xs font-semibold text-gray-400 px-6 py-3">ROLE</th>
-                                    <th className="text-left text-xs font-semibold text-gray-400 px-6 py-3">STATUS</th>
-                                    <th className="text-left text-xs font-semibold text-gray-400 px-6 py-3">ACTION</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <tr style={{borderBottom:'1px solid #ede9fb'}}>
-                                    <td className="px-6 py-4">
-                                        <div className="flex items-center gap-3">
-                                            <div className="w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold"
-                                            style={{background:'#e4defb', color:'#7c3aed'}}>JD</div>
-                                            <div>
-                                                <p className="text-sm font-semibold text-gray-900">Dr. Jonathan Doe</p>
-                                                <p className="text-xs text-gray-400">j.doe@mediqueue.com</p>
-                                            </div>
-                                        </div>
-                                    </td>
-                                    <td className="px-6 py-4 text-sm text-gray-700">Lead Cardiologist</td>
-                                    <td className="px-6 py-4">
-                                        <span className="text-xs font-semibold px-3 py-1.5 rounded-full"
-                                        style={{background:'#f3effe', color:'#7c3aed'}}>In Consultation</span>
-                                    </td>
-                                    <td className="px-6 py-4">
-                                        <a href="#" className="text-sm font-semibold" style={{color:'#7c3aed'}}>Edit</a>
-                                    </td>
-                                </tr>
-
-                                <tr style={{borderBottom:'1px solid #ede9fb'}}>
-                                    <td className="px-6 py-4">
-                                        <div className="flex items-center gap-3">
-                                            <div className="w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold"
-                                            style={{background:'#e4defb', color:'#7c3aed'}}>AM</div>
-                                            <div>
-                                                <p className="text-sm font-semibold text-gray-900">Alice Miller</p>
-                                                <p className="text-xs text-gray-400">a.miller@mediqueue.com</p>
-                                            </div>
-                                        </div>
-                                    </td>
-                                    <td className="px-6 py-4 text-sm text-gray-700">Head Nurse</td>
-                                    <td className="px-6 py-4">
-                                        <span className="text-xs font-semibold px-3 py-1.5 rounded-full"
-                                        style={{background:'#dcfce7', color:'#16a34a'}}>Available</span>
-                                    </td>
-                                    <td className="px-6 py-4">
-                                        <a href="#" className="text-sm font-semibold" style={{color:'#7c3aed'}}>Edit</a>
-                                    </td>
-                                </tr>
-
-                                <tr style={{borderBottom:'1px solid #ede9fb'}}>
-                                    <td className="px-6 py-4">
-                                        <div className="flex items-center gap-3">
-                                            <div className="w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold"
-                                            style={{background:'#e4defb', color:'#7c3aed'}}>RK</div>
-                                            <div>
-                                                <p className="text-sm font-semibold text-gray-900">Robert Kovic</p>
-                                                <p className="text-xs text-gray-400">r.kovic@mediqueue.com</p>
-                                            </div>
-                                        </div>
-                                    </td>
-                                    <td className="px-6 py-4 text-sm text-gray-700">Receptionist</td>
-                                    <td className="px-6 py-4">
-                                        <span className="text-xs font-semibold px-3 py-1.5 rounded-full"
-                                        style={{background:'#fee2e2', color:'#dc2626'}}>On Break</span>
-                                    </td>
-                                    <td className="px-6 py-4">
-                                        <a href="#" className="text-sm font-semibold" style={{color:'#7c3aed'}}>Edit</a>
-                                    </td>
-                                </tr>
-
-                                <tr>
-                                    <td className="px-6 py-4">
-                                        <div className="flex items-center gap-3">
-                                            <div className="w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold"
-                                            style={{background:'#e4defb', color:'#7c3aed'}}>SW</div>
-                                            <div>
-                                                <p className="text-sm font-semibold text-gray-900">Sarah White</p>
-                                                <p className="text-xs text-gray-400">s.white@mediqueue.com</p>
-                                            </div>
-                                        </div>
-                                    </td>
-                                    <td className="px-6 py-4 text-sm text-gray-700">Physician Assistant</td>
-                                    <td className="px-6 py-4">
-                                        <span className="text-xs font-semibold px-3 py-1.5 rounded-full"
-                                        style={{background:'#dcfce7', color:'#16a34a'}}>Available</span>
-                                    </td>
-                                    <td className="px-6 py-4">
-                                        <a href="#" className="text-sm font-semibold" style={{color:'#7c3aed'}}>Edit</a>
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-
-                    {/*System Settings*/}
-                    <div className="w-80 bg-white rounded-2xl p-6" style={{border:'1px solid #ede9fb'}}>
-                        <h3 className="text-lg font-bold text-gray-900 mb-5">⚙️ System Settings</h3>
-
-                        <p className="text-sm font-semibold text-gray-700 mb-2">Clinic Operating Hours</p>
-                        <div className="flex items-center gap-2 mb-5">
-                            <input type="text" defaultValue="08:00 AM"
-                            className="flex-1 px-3 py-2 rounded-xl text-sm outline-none"
-                            style={{border:'1px solid #ede9fb'}} />
-                            <span className="text-sm text-gray-400">to</span>
-                            <input type="text" defaultValue="06:00 PM"
-                            className="flex-1 px-3 py-2 rounded-xl text-sm outline-none"
-                            style={{border:'1px solid #ede9fb'}} />
-                        </div>
-
-                        <p className="text-sm font-semibold text-gray-700 mb-2">Department Status</p>
-                        <div className="flex items-center justify-between px-4 py-3 rounded-xl mb-2"
-                        style={{border:'1px solid #ede9fb'}}>
-                            <span className="text-sm text-gray-700">Emergency Room</span>
-                            <span className="text-xs font-semibold px-2.5 py-1 rounded-full"
-                            style={{background:'#dcfce7', color:'#16a34a'}}>ACTIVE</span>
-                        </div>
-                        <div className="flex items-center justify-between px-4 py-3 rounded-xl mb-2"
-                        style={{border:'1px solid #ede9fb'}}>
-                            <span className="text-sm text-gray-700">General OPD</span>
-                            <span className="text-xs font-semibold px-2.5 py-1 rounded-full"
-                            style={{background:'#dcfce7', color:'#16a34a'}}>ACTIVE</span>
-                        </div>
-                        <div className="flex items-center justify-between px-4 py-3 rounded-xl mb-5"
-                        style={{border:'1px solid #ede9fb'}}>
-                            <span className="text-sm text-gray-700">Radiology Lab</span>
-                            <span className="text-xs font-semibold px-2.5 py-1 rounded-full"
-                            style={{background:'#fee2e2', color:'#dc2626'}}>PAUSED</span>
-                        </div>
-
-                        <button className="w-full text-sm font-semibold py-3 rounded-xl"
-                        style={{border:'1px solid #e4defb', color:'#7c3aed'}}>
-                            Save Global Changes
+              ) : <p className="p-5 text-gray-500">No staff accounts yet.</p>}
+            </section>
+            <section className="bg-white rounded-2xl overflow-hidden" style={{ border: '1px solid #ede9fb' }}>
+              <h2 className="font-semibold p-5">Open invitations</h2>
+              {invitations.length ? (
+                <ul className="divide-y divide-gray-100">
+                  {invitations.map((invite) => (
+                    <li key={invite._id} className="px-5 py-4 flex flex-wrap items-center justify-between gap-4">
+                      <span>{invite.email} · {invite.role}</span>
+                      <div className="flex items-center gap-4">
+                        <span className="text-sm text-gray-500">Expires {new Date(invite.expiresAt).toLocaleString()}</span>
+                        <button
+                          type="button"
+                          disabled={revokingInvitationId === invite._id}
+                          onClick={() => handleRevokeInvitation(invite)}
+                          className="text-sm font-semibold text-red-700 disabled:opacity-50"
+                        >
+                          {revokingInvitationId === invite._id ? 'Revoking…' : 'Revoke'}
                         </button>
-                    </div>
-                </div>
-
-                {/*Bottom Row: Daily Insight Reports + Queue Velocity*/}
-                <div className="flex gap-6 items-start">
-
-                    {/*Daily Insight Reports*/}
-                    <div className="flex-1 bg-white rounded-2xl p-6" style={{border:'1px solid #ede9fb'}}>
-                        <div className="flex items-center justify-between mb-1">
-                            <h3 className="text-xl font-bold text-gray-900">Daily Insight Reports</h3>
-                            <button className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold text-white"
-                            style={{background:'linear-gradient(90deg, #8b5cf6, #7c3aed)'}}>
-                                ⬇ Download All
-                            </button>
-                        </div>
-                        <p className="text-sm text-gray-500 mb-5">Automated analysis of queue efficiency.</p>
-
-                        <div className="flex gap-4">
-                            <a href="#" className="flex-1 flex items-center gap-3 p-4 rounded-xl"
-                            style={{border:'1px solid #ede9fb'}}>
-                                <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-                                style={{background:'#f3effe'}}>
-                                    <span>📄</span>
-                                </div>
-                                <div className="flex-1">
-                                    <p className="text-sm font-semibold text-gray-900">Wait Time Distribution</p>
-                                    <p className="text-xs text-gray-400">Updated 2h ago • 2.4 MB</p>
-                                </div>
-                                <span className="text-gray-300">›</span>
-                            </a>
-
-                            <a href="#" className="flex-1 flex items-center gap-3 p-4 rounded-xl"
-                            style={{border:'1px solid #ede9fb'}}>
-                                <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-                                style={{background:'#f3effe'}}>
-                                    <span>🥧</span>
-                                </div>
-                                <div className="flex-1">
-                                    <p className="text-sm font-semibold text-gray-900">Departmental Flow</p>
-                                    <p className="text-xs text-gray-400">Updated 2h ago • 1.1 MB</p>
-                                </div>
-                                <span className="text-gray-300">›</span>
-                            </a>
-                        </div>
-                    </div>
-
-                    {/*Queue Velocity*/}
-                    <div className="w-80 rounded-2xl p-6 text-white"
-                    style={{background:'linear-gradient(160deg, #8b5cf6, #6d28d9)'}}>
-                        <h3 className="text-xl font-bold mb-1">Queue Velocity</h3>
-                        <p className="text-sm opacity-80 mb-5">Real-time throughput analysis per department.</p>
-
-                        <div className="mb-4">
-                            <div className="flex items-center justify-between text-sm mb-1.5">
-                                <span>General Checkup</span>
-                                <span className="font-semibold">88% Efficiency</span>
-                            </div>
-                            <div className="w-full h-1.5 rounded-full" style={{background:'rgba(255,255,255,0.25)'}}>
-                                <div className="h-1.5 rounded-full bg-white" style={{width:'88%'}}></div>
-                            </div>
-                        </div>
-
-                        <div className="mb-4">
-                            <div className="flex items-center justify-between text-sm mb-1.5">
-                                <span>Dental Service</span>
-                                <span className="font-semibold">62% Efficiency</span>
-                            </div>
-                            <div className="w-full h-1.5 rounded-full" style={{background:'rgba(255,255,255,0.25)'}}>
-                                <div className="h-1.5 rounded-full bg-white" style={{width:'62%'}}></div>
-                            </div>
-                        </div>
-
-                        <div>
-                            <div className="flex items-center justify-between text-sm mb-1.5">
-                                <span>Vaccination Center</span>
-                                <span className="font-semibold">95% Efficiency</span>
-                            </div>
-                            <div className="w-full h-1.5 rounded-full" style={{background:'rgba(255,255,255,0.25)'}}>
-                                <div className="h-1.5 rounded-full bg-white" style={{width:'95%'}}></div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-            </div>
-
-            {/*Footer*/}
-            <div className="flex items-center justify-between px-8 py-6 mt-2 text-sm text-gray-400"
-            style={{borderTop:'1px solid #ede9fb'}}>
-                <div className="flex items-center gap-2">
-                    <span className="font-bold" style={{color:'#7c3aed'}}>MediQueue</span>
-                    <span className="text-xs">v4.2.0 Stable Build</span>
-                </div>
-                <div className="flex items-center gap-6">
-                    <a href="#">Privacy Policy</a>
-                    <a href="#">Terms of Service</a>
-                    <a href="#">Contact Support</a>
-                    <a href="#">Clinic Login</a>
-                    <span>© 2024 MediQueue Health Systems. All rights reserved.</span>
-                </div>
-            </div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className="p-5 text-gray-500">No pending invitations.</p>}
+            </section>
+          </div>
         </div>
-
-        </div>
-    )
+      </main>
+    </div>
+  )
 }
 
 export default StaffManagement

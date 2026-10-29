@@ -1,234 +1,117 @@
+import { useState } from 'react'
 import Sidebar from '../../components/Sidebar'
-import { useState, useEffect } from 'react'
-import axios from 'axios'
+import { useStaffQueue } from '../../hooks/useStaffQueue'
 
 function Receptionist() {
-  
-  const [queueList, setQueueList] = useState([])
+  const { queue, loading, error, actionError, updateStatus, addWalkIn } = useStaffQueue()
+  const [name, setName] = useState('')
+  const [phone, setPhone] = useState('')
+  const [formError, setFormError] = useState('')
+  const [success, setSuccess] = useState('')
+  const [submitting, setSubmitting] = useState(false)
 
-  useEffect(() => {
-    const fetchQueue = async () => {
-      try {
-        const res = await axios.get('http://localhost:5000/api/queue/list')
-        setQueueList(res.data)
-      } catch (err) {
-        console.log(err)
-      }
-    }
-    fetchQueue()
-  },[])
-
-  const markAsDone = async(id) => {
+  const handleAddWalkIn = async (event) => {
+    event.preventDefault()
+    setFormError('')
+    setSuccess('')
+    setSubmitting(true)
     try {
-      await axios.put(`http://localhost:5000/api/queue/done/${id}`)
-      setQueueList(queueList.filter((patient) => patient._id !== id))
-    } catch (err) {
-      console.log(err)
+      const entry = await addWalkIn({ name, phone })
+      setName('')
+      setPhone('')
+      setSuccess(`Added ${entry.token} to the queue.`)
+    } catch (requestError) {
+      setFormError(requestError.response?.data?.message || 'Unable to add this patient.')
+    } finally {
+      setSubmitting(false)
     }
   }
+
   return (
-    <div className="flex min-h-screen" style={{background: '#faf9ff'}}>
-
-      {/* Left Sidebar — same as Doctor */}
-      <Sidebar activeLink="Live Queue"/>
-
-      {/* Main Content */}
-      <div className="flex-1 flex flex-col">
-
-        {/* Top Navbar */}
-        <nav className="flex items-center justify-between px-8 py-4 bg-white"
-          style={{borderBottom: '1px solid #ede9fb'}}>
-          <div className="flex items-center gap-3">
-            <span className="text-lg font-bold" style={{color: '#7c3aed'}}>Queue Management</span>
-            <span className="text-gray-300">|</span>
-            <span className="text-sm text-gray-500">Monday, Oct 24 • 10:45 AM</span>
-          </div>
-          <div className="flex items-center gap-4">
-            <span className="text-gray-400">🔔</span>
-            <div className="text-right">
-              <p className="text-sm font-semibold text-gray-900">Sarah Jenkins</p>
-              <p className="text-xs text-gray-400">MAIN RECEPTIONIST</p>
+    <div className="flex min-h-screen flex-col lg:flex-row" style={{ background: '#faf9ff' }}>
+      <Sidebar activeLink="Reception Queue" />
+      <main className="min-w-0 flex-1 p-5 sm:p-6 lg:p-10">
+        <header className="mb-8">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h1 className="text-3xl font-bold text-gray-900">Reception dashboard</h1>
+              <p className="text-gray-500 mt-1">Manage today’s queue and register walk-in patients. Updates every five seconds.</p>
             </div>
-            <div className="w-9 h-9 rounded-full bg-gray-200"></div>
+            <a href="#register-walk-in" className="px-5 py-3 rounded-xl text-white font-semibold" style={{ background: '#7c3aed' }}>
+              Register walk-in
+            </a>
           </div>
-        </nav>
-
-        <div className="p-6 flex gap-6">
-
-          {/* Left — Stats + Queue Table */}
-          <div className="flex-1 flex flex-col gap-4">
-
-            {/* 3 Stat Cards */}
-            <div className="grid grid-cols-3 gap-4">
-              <div className="bg-white rounded-xl p-4" style={{border: '1px solid #ede9fb'}}>
-                <p className="text-xs text-gray-400 mb-1">In Queue</p>
-                <p className="text-3xl font-bold" style={{color: '#7c3aed'}}>14</p>
-                <p className="text-sm text-gray-500">Patients</p>
-              </div>
-              <div className="bg-white rounded-xl p-4" style={{border: '1px solid #ede9fb'}}>
-                <p className="text-xs text-gray-400 mb-1">Avg. Wait Time</p>
-                <p className="text-3xl font-bold" style={{color: '#b45309'}}>22</p>
-                <p className="text-sm text-gray-500">Mins</p>
-              </div>
-              <div className="bg-white rounded-xl p-4" style={{border: '1px solid #ede9fb'}}>
-                <p className="text-xs text-gray-400 mb-1">Appointments</p>
-                <p className="text-3xl font-bold" style={{color: '#15803d'}}>8</p>
-                <p className="text-sm text-gray-500">Scheduled</p>
-              </div>
+        </header>
+        {error && <p role="alert" className="mb-4 p-3 rounded-lg bg-red-50 text-red-700">{error}</p>}
+        {actionError && <p role="alert" className="mb-4 p-3 rounded-lg bg-red-50 text-red-700">{actionError}</p>}
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
+          <section className="bg-white rounded-2xl overflow-hidden shadow-sm" style={{ border: '1px solid #ede9fb' }}>
+            <div className="p-5 flex justify-between">
+              <h2 className="font-semibold text-gray-900">Active patients</h2>
+              <span className="text-sm text-gray-500">{queue.length} patients</span>
             </div>
-
-            {/* Queue Table */}
-            <div className="bg-white rounded-xl overflow-hidden" style={{border: '1px solid #ede9fb'}}>
-              <div className="flex items-center justify-between px-6 py-4"
-                style={{borderBottom: '1px solid #ede9fb'}}>
-                <h3 className="font-bold text-gray-900">Active Patient Queue</h3>
-                <div className="flex items-center gap-3">
-                  <input placeholder="Search token or name..."
-                    className="px-3 py-2 rounded-lg text-sm outline-none"
-                    style={{border: '1px solid #ede9fb', background: '#faf9ff'}}/>
-                  <button className="px-3 py-2 rounded-lg text-sm text-gray-500"
-                    style={{border: '1px solid #ede9fb'}}>Filter</button>
-                </div>
-              </div>
-              <table className="w-full">
-                <thead>
-                  <tr style={{borderBottom: '1px solid #ede9fb', background: '#faf9ff'}}>
-                    <th className="text-left px-6 py-3 text-xs font-semibold text-gray-400 uppercase">Token</th>
-                    <th className="text-left px-6 py-3 text-xs font-semibold text-gray-400 uppercase">Patient Name</th>
-                    <th className="text-left px-6 py-3 text-xs font-semibold text-gray-400 uppercase">Type</th>
-                    <th className="text-left px-6 py-3 text-xs font-semibold text-gray-400 uppercase">Status</th>
-                    <th className="text-left px-6 py-3 text-xs font-semibold text-gray-400 uppercase">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {queueList.map((patient) => (
-                    <tr key={patient._id} style={{borderBottom:'1px solid #f5f3ff'}}>
-                      <td className="px-6 py-4 text-sm font-bold" style={{color: '#7c3aed'}}>{patient.token}</td>
-                      <td className="px-6 py-4">
-                        <p className="text-sm font-semibold text-gray-900">{patient.name}</p>
-                        <p className="text-xs text-gray-400">{patient.phone}</p>
-                      </td>
-                      <td className="px-6 py-4">
-                        <span className="px-2 py-1 rounded-full text-xs font-semibold" style={{background:'#f3ebfa',color:'#7c3aed'}}>
-                          WALK-IN
-                        </span>
-                      </td>
-                      <td className="px-6 py-4">
-                 <span className="px-2 py-1 rounded-full text-xs font-semibold" style={{background: '#f3ebfa', color: '#7c3aed'}}>
-                    {patient.status.toUpperCase()}
-                 </span>
-                     </td>
-                     <td className="px-6 py-4">
-                      <button
-                      onClick={() => markAsDone(patient._id)}
-                      className="px-3 py-1 rounded-lg text-xs font-semibold text-white"
-                      style={{background: '#15803d'}}>
-                       ✓ Done
-                      </button>
-                     </td>
+            {loading ? <p className="p-5">Loading queue…</p> : queue.length ? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left">
+                  <thead className="bg-purple-50 text-xs uppercase text-gray-500">
+                    <tr>
+                      <th className="px-5 py-3">Token</th>
+                      <th className="px-5 py-3">Patient</th>
+                      <th className="px-5 py-3">Status</th>
+                      <th className="px-5 py-3">Est. wait</th>
+                      <th className="px-5 py-3">Action</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-              <div className="flex items-center justify-between px-6 py-3"
-                style={{borderTop: '1px solid #ede9fb'}}>
-                <p className="text-xs text-gray-400">Showing 1-4 of 14 patients</p>
-                <div className="flex gap-2">
-                  <button className="px-3 py-1 rounded text-sm text-gray-500"
-                    style={{border: '1px solid #ede9fb'}}>Prev</button>
-                  <button className="px-3 py-1 rounded text-sm text-white"
-                    style={{background: '#7c3aed'}}>1</button>
-                  <button className="px-3 py-1 rounded text-sm text-gray-500"
-                    style={{border: '1px solid #ede9fb'}}>2</button>
-                  <button className="px-3 py-1 rounded text-sm text-gray-500"
-                    style={{border: '1px solid #ede9fb'}}>Next</button>
-                </div>
+                  </thead>
+                  <tbody>
+                    {queue.map((patient) => (
+                      <tr key={patient._id} className="border-t border-gray-100">
+                        <td className="px-5 py-4 font-semibold" style={{ color: '#7c3aed' }}>{patient.token}</td>
+                        <td className="px-5 py-4">
+                          <p className="font-medium">{patient.name}</p>
+                          <p className="text-sm text-gray-500">{patient.phone}</p>
+                        </td>
+                        <td className="px-5 py-4 capitalize">{patient.status}</td>
+                        <td className="px-5 py-4 text-sm text-gray-600">
+                          {patient.status === 'in-progress' ? 'In consultation' : `~${patient.estimatedWaitMinutes} min`}
+                        </td>
+                        <td className="px-5 py-4">
+                          {patient.status === 'waiting' ? (
+                            <button
+                              onClick={() => {
+                                if (window.confirm(`Cancel ${patient.token} and remove them from today's queue?`)) {
+                                  updateStatus(patient._id, 'cancelled')
+                                }
+                              }}
+                              className="px-3 py-2 rounded-lg text-sm text-red-700 border border-red-200 hover:bg-red-50"
+                              aria-label={`Cancel queue token ${patient.token}`}
+                            >
+                              Cancel token
+                            </button>
+                          ) : <span className="text-sm text-gray-500">Doctor is consulting</span>}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-            </div>
-          </div>
-
-          {/* Right Panel */}
-          <div className="w-72 flex flex-col gap-4">
-
-            {/* Add Walk-in */}
-            <div className="bg-white rounded-xl p-4" style={{border: '1px solid #ede9fb'}}>
-              <h3 className="font-bold text-gray-900 mb-3">Add Walk-in</h3>
-              <input placeholder="Full Name"
-                className="w-full px-3 py-2 rounded-lg text-sm outline-none mb-2"
-                style={{border: '1px solid #ede9fb', background: '#faf9ff'}}/>
-              <input placeholder="+1 (555) 000-0000"
-                className="w-full px-3 py-2 rounded-lg text-sm outline-none mb-3"
-                style={{border: '1px solid #ede9fb', background: '#faf9ff'}}/>
-              <button className="w-full py-2 rounded-lg text-white text-sm font-semibold mb-2"
-                style={{background: '#7c3aed'}}>Generate Token</button>
-              <button className="w-full py-2 rounded-lg text-white text-sm font-semibold"
-                style={{background: '#dc2626'}}>! Emergency Add</button>
-            </div>
-
-            {/* Patients on Hold */}
-            <div className="bg-white rounded-xl overflow-hidden" style={{border: '1px solid #ede9fb'}}>
-              <div className="flex items-center justify-between px-4 py-3"
-                style={{borderBottom: '1px solid #ede9fb'}}>
-                <p className="text-sm font-semibold text-gray-900">Patients on Hold</p>
-                <span className="px-2 py-1 rounded-full text-xs font-bold text-white"
-                  style={{background: '#dc2626'}}>2 Total</span>
-              </div>
-              <div className="px-4 py-3" style={{borderBottom: '1px solid #f5f3ff'}}>
-                <div className="flex items-center justify-between">
-                  <p className="text-sm font-semibold text-gray-900">#198 • Marcus V.</p>
-                  <button className="text-purple-600">▶</button>
-                </div>
-                <p className="text-xs text-gray-400">Hold since 10:15 AM</p>
-              </div>
-              <div className="px-4 py-3">
-                <div className="flex items-center justify-between">
-                  <p className="text-sm font-semibold text-gray-900">#201 • Sarah L.</p>
-                  <button className="text-purple-600">▶</button>
-                </div>
-                <p className="text-xs text-gray-400">Hold since 10:32 AM</p>
-              </div>
-            </div>
-
-            {/* Upcoming Today */}
-            <div className="bg-white rounded-xl overflow-hidden" style={{border: '1px solid #ede9fb'}}>
-              <div className="px-4 py-3" style={{borderBottom: '1px solid #ede9fb'}}>
-                <p className="text-sm font-semibold text-gray-900 uppercase tracking-widest text-xs text-gray-400">Upcoming Today</p>
-              </div>
-              <div className="px-4 py-3" style={{borderBottom: '1px solid #f5f3ff'}}>
-                <div className="flex gap-3">
-                  <p className="text-sm font-bold" style={{color: '#7c3aed'}}>11:00 AM</p>
-                  <div>
-                    <p className="text-sm font-semibold text-gray-900">Thomas Wright</p>
-                    <p className="text-xs text-gray-400">Follow-up Exam</p>
-                  </div>
-                </div>
-              </div>
-              <div className="px-4 py-3" style={{borderBottom: '1px solid #f5f3ff'}}>
-                <div className="flex gap-3">
-                  <p className="text-sm font-bold" style={{color: '#7c3aed'}}>11:30 AM</p>
-                  <div>
-                    <p className="text-sm font-semibold text-gray-900">Linda Cheng</p>
-                    <p className="text-xs text-gray-400">Consultation</p>
-                  </div>
-                </div>
-              </div>
-              <div className="px-4 py-3">
-                <div className="flex gap-3">
-                  <p className="text-sm font-bold" style={{color: '#7c3aed'}}>12:15 PM</p>
-                  <div>
-                    <p className="text-sm font-semibold text-gray-900">David Rossi</p>
-                    <p className="text-xs text-gray-400">Lab Results Review</p>
-                  </div>
-                </div>
-              </div>
-              <div className="px-4 py-3" style={{borderTop: '1px solid #ede9fb'}}>
-                <a href="#" className="text-sm font-semibold" style={{color: '#7c3aed'}}>View Full Schedule</a>
-              </div>
-            </div>
-
-          </div>
+            ) : <p className="p-5 text-gray-500">The queue is empty.</p>}
+            <p className="px-5 pb-4 text-xs text-gray-500">Wait estimates use 15 minutes per patient ahead and may vary.</p>
+          </section>
+          <form id="register-walk-in" onSubmit={handleAddWalkIn} className="bg-white rounded-2xl p-6 shadow-sm h-fit scroll-mt-6" style={{ border: '1px solid #ede9fb' }}>
+            <h2 className="font-semibold text-gray-900 mb-2">Register walk-in patient</h2>
+            <p className="text-sm text-gray-500 mb-4">Add a patient who is at the clinic. Medi-Q will create their queue token.</p>
+            <label htmlFor="patient-name" className="block text-sm font-medium mb-1">Full name</label>
+            <input id="patient-name" required minLength={2} maxLength={120} value={name} onChange={(event) => setName(event.target.value)} className="w-full p-3 rounded-lg mb-4 border border-purple-100" />
+            <label htmlFor="patient-phone" className="block text-sm font-medium mb-1">Phone number</label>
+            <input id="patient-phone" type="tel" required maxLength={30} value={phone} onChange={(event) => setPhone(event.target.value)} className="w-full p-3 rounded-lg mb-4 border border-purple-100" />
+            {formError && <p role="alert" className="text-sm text-red-700 mb-3">{formError}</p>}
+            {success && <p role="status" className="text-sm text-green-700 mb-3">{success}</p>}
+            <button type="submit" disabled={submitting} className="w-full p-3 rounded-lg text-white font-semibold disabled:opacity-60" style={{ background: '#7c3aed' }}>
+              {submitting ? 'Adding…' : 'Add to queue'}
+            </button>
+          </form>
         </div>
-      </div>
+      </main>
     </div>
   )
 }

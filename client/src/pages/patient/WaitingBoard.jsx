@@ -1,125 +1,119 @@
-import { useState, useEffect } from 'react'
-import axios from 'axios'
+import { useEffect, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import api from '../../api'
 
 function WaitingBoard() {
+  const [searchParams] = useSearchParams()
+  const clinicSlug = searchParams.get('clinic')?.trim().toLowerCase()
+  const token = searchParams.get('token')?.trim().toUpperCase()
+  const [clinic, setClinic] = useState(null)
+  const [queue, setQueue] = useState([])
+  const [myStatus, setMyStatus] = useState(null)
+  const [error, setError] = useState('')
 
+  useEffect(() => {
+    if (!clinicSlug) {
+      return undefined
+    }
 
-    const [queueList,setQueueList] = useState([])
-    useEffect(() => {
-       const fetchQueue = async () => {
-        try {
-            const res = await axios.get('http://localhost:5000/api/queue/list')
-            setQueueList(res.data)
-        } catch (err) {
-            console.log(err)
+    let active = true
+    const fetchQueue = async () => {
+      try {
+        const [clinicResponse, queueResponse] = await Promise.all([
+          api.get(`/clinics/${encodeURIComponent(clinicSlug)}`),
+          api.get(`/clinics/${encodeURIComponent(clinicSlug)}/queue`)
+        ])
+        if (active) {
+          setClinic(clinicResponse.data)
+          setQueue(queueResponse.data.queue)
+          setMyStatus(null)
+          setError('')
         }
-       }
-       fetchQueue()
-    }, [])
-    return (
-        <div className="min-h-screen pb-20"style={{background:'#faf9ff'}}>
-            {/*Navabr*/}
-            <nav className="flex items-center justify-between px-6 py-4 bg-white"
-            style={{borderBottom: '1px solid #ede9fb'}}>
-                <span className="font-bold text-xl" style={{color:'#630ed4'}}>Medi-Q</span>
-                <div className="flex items-center gap-4">
-                    <span className="text-gray-400 cursor-pointer">🔔</span>
-                    <span className="text-gray-400 cursor-pointer">👤</span>
-                </div>
-            </nav>
-            {/*Purple Current Card*/}
-            <div className="mx-4 mt-4 rounded-2xl p-6"style={{background:'linear-gradient(135deg,#7c3aed,#6d28d9)'}}>
-                <p className="text-xs font-semibold uppercase tracking-widest text-purple-300 mb-2">Currently Being Called</p>
-                <h1 className="text-7xl font-bold text-white mb-4">M-402</h1>
-                <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-white text-sm"
-                style={{background:'rgba(255,255,255,0.15)'}}>
-                🚪 Consultation Room 04
-                </div>
-            </div>
-            {/*2 stat Boxes*/}
-            <div className="flex gap-3 mx-4 mt-4">
-                <div className="flex-1 bg-white rounded-xl p-4"style={{border:'1px solid #ede9fb'}}>
-                    <p className="text-sm text-gray-500 mb-1">Avg. Wait Time</p>
-                    <p className="text-2xl font-bold"style={{color:'#7c3aed'}}>24<span className="text-sm font-normal">mins</span></p>
-                </div>
-                <div className="flex-1 bg-white rounded-xl p-4" style={{border:'1px solid #ede9fb'}}>
-                    <p className="text-sm text-gray-500 mb-1">Patients Waiting</p>
-                    <p className="text-2xl font-bold text-gray-900">{queueList.length}</p>
-                </div>
-            </div>
-            {/*Next Expected Call*/}
-            <div className="mx-4 mt-3 bg-white rounded-xl p-4 flex items-center justify-between"
-            style={{border:'1px solid #ede9fb'}}>
-                  <div>
-                    <p className="text-xs text-gray-400 mb-1">Next Expected Call</p>
-                    <p className="text-lg font-bold text-gray-900">Token A-112</p>
-                  </div>
-                    <div className="text-right">
-                    <p className="text-xs text-gray-400 mb-1">In Approx.</p>
-                    <p className="text-lg font-bold" style={{color: '#7c3aed'}}>4 mins</p>
-                     </div>
-                
-            </div>
+        if (token) {
+          try {
+            const tokenResponse = await api.get(`/clinics/${encodeURIComponent(clinicSlug)}/queue/${encodeURIComponent(token)}`)
+            if (active) {
+              setMyStatus(tokenResponse.data)
+            }
+          } catch (requestError) {
+            if (active) {
+              setError(requestError.response?.data?.message || 'Unable to load your token status.')
+            }
+          }
+        }
+      } catch (requestError) {
+        if (active) {
+          setError(requestError.response?.data?.message || 'Unable to load this clinic queue.')
+        }
+      }
+    }
 
-            {/*Info box*/}
-            <div className="mx-4 mt-3 rounded-xl p-4 flex items-start gap-3"
-            style={{background:'#f3ebfa',border:'1px solid #ede9fb'}}>
-                <span>ℹ️</span>
-                <p className="text-sm text-gray-600">Please have your token number ready and proceed to the designated room immediately when called. If you miss your turn, please cheak in at the reception desk.</p>
-            </div>
+    fetchQueue()
+    const timer = window.setInterval(fetchQueue, 5000)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [clinicSlug, token])
 
-            {/*Queue Table*/}
-            <div className="mx-4 mt-4 bg-white rounded-xl overflow-hidden"style={{border:'1px solid #ede9fb'}}>
-                <table className="w-full">
-                    <thead>
-                        <tr style={{borderBottom:'1px solid #ede9fb'}}>
-                            <th className="text-left px-4 py-3 text-xs font-semibold text-gray-400 uppercase">POS</th>
-                            <th className="text-left py-4 py-3 text-xs font-semibold text-gray-400 uppercase">TOKEN</th>
-                            <th className="text-left py-4 py-3 text-xs font-semibold text-gray-400 uppercase">Est.Wait</th>
-                            <th className="text-left py-4 py-3 text-xs font-semibold text-gray-400 uppercase">Status</th>
+  const activeToken = queue.find((entry) => entry.status === 'in-progress')?.token
+  const visibleError = clinicSlug ? error : 'Open this page using the link provided by your clinic.'
 
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {queueList.map((patient, index) =>(
-                            <tr key = {patient._id} style = {{borderBottom:'1px solid #f5f3ff'}}>
-                                <td className="px-4 py-3 text-sm text-gray-700">{index+1}</td>
-                                <td className="px-4 py-3 text-sm font-semibold text-gray-900">{patient.token}</td>
-                                <td className="px-4 py-3 text-sm text-gray-500">--</td>
-                                <td className="px-4 py-3">
-                                    <span className="px-2 py-1 rounded-full text-xs font-semibold" style={{background:'#f3ebfa',color:'#7c3aed'}}>
-                                        {patient.status.toUpperCase()}
-                                    </span>
-                                </td>
-                            </tr>
-                        )
-                        )}
-                    </tbody>
-                </table>
-                <p className="text-xs text-gray-400 text-center py-3">Showing first 8 patients. Swipe or scroll for more.</p>
-            </div>
-                 {/* Bottom Nav */}
-            <div className="fixed bottom-0 left-0 right-0 bg-white flex items-center justify-around py-3 " style={{borderTop:'1px solid #ede9fb'}}>
-                <div className="flex flex-col items-center gap-1 px-4 py-2 rounded-xl" style={{background:'#7c3aed'}}>
-                    <span className="text-white text-lg">🏠</span> 
-                    <span className="text-xs font-semibold text-white">Home</span>
-                </div>
-                <div className="flex flex-col items-center gap-1">
-                    <span className="text-gray-400 text-lg">⏳</span> 
-                    <span className="text-xs text-gray-400">My turn</span>
-                </div>
-                <div className="flex flex-col items-center gap-1">
-                    <span className="text-gray-400 text-lg">🗺️</span> 
-                    <span className="text-xs text-gray-400">Clinic Map</span>
-                </div>
-                <div className="flex flex-col items-center gap-1">
-                    <span className="text-gray-400 text-lg">❓</span> 
-                    <span className="text-xs text-gray-400">Help</span>
-                </div>
-                
-            </div>
-
-        </div>
-    )
+  return (
+    <main className="min-h-screen px-5 py-8" style={{ background: '#faf9ff' }}>
+      <div className="max-w-3xl mx-auto">
+        <Link to="/" className="font-bold text-xl" style={{ color: '#630ed4' }}>Medi-Q</Link>
+        <header className="mt-7 mb-5">
+          <h1 className="text-3xl font-bold text-gray-900">{clinic?.name || 'Clinic queue'}</h1>
+          <p className="text-gray-500 mt-1">Queue status refreshes automatically every five seconds.</p>
+        </header>
+        {visibleError && <p role="alert" className="p-4 mb-5 rounded-xl bg-red-50 text-red-700">{visibleError}</p>}
+        {myStatus && (
+          <section className="rounded-2xl p-6 mb-5 text-white" style={{ background: 'linear-gradient(135deg,#7c3aed,#6d28d9)' }}>
+            <p className="text-sm opacity-80">Your token</p>
+            <p className="text-5xl font-bold mt-1">{myStatus.token}</p>
+            <p className="mt-3">Status: <span className="font-semibold">{myStatus.status}</span></p>
+            {myStatus.status === 'waiting' && (
+              <>
+                <p className="mt-1">People ahead: {myStatus.peopleAhead}</p>
+                <p className="mt-1">Estimated wait: ~{myStatus.estimatedWaitMinutes} min</p>
+              </>
+            )}
+            {myStatus.status === 'in-progress' && <p className="mt-1">Your consultation is in progress.</p>}
+            <p className="mt-3 text-xs opacity-80">Estimate uses 15 minutes per patient ahead and may vary.</p>
+          </section>
+        )}
+        {activeToken && (
+          <section className="bg-white rounded-2xl p-5 mb-5" style={{ border: '1px solid #ede9fb' }}>
+            <p className="text-sm text-gray-500">Currently in consultation</p>
+            <p className="text-3xl font-bold mt-1" style={{ color: '#7c3aed' }}>{activeToken}</p>
+          </section>
+        )}
+        <section className="bg-white rounded-2xl p-5" style={{ border: '1px solid #ede9fb' }}>
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="font-semibold text-gray-900">Waiting tokens</h2>
+            <span className="text-sm text-gray-500">{queue.filter((entry) => entry.status === 'waiting').length} waiting</span>
+          </div>
+          {queue.filter((entry) => entry.status === 'waiting').length ? (
+            <ol className="divide-y divide-gray-100">
+              {queue.filter((entry) => entry.status === 'waiting').map((entry, index) => (
+                <li key={entry.token} className="flex justify-between py-3">
+                  <span>{index + 1}. <strong>{entry.token}</strong></span>
+                  <span className="text-sm text-gray-500">
+                    {entry.status === 'in-progress'
+                      ? 'In consultation'
+                      : `Est. wait: ~${entry.estimatedWaitMinutes} min`}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          ) : !visibleError && <p className="text-gray-500 py-4">No patients are currently waiting.</p>}
+        </section>
+        <p className="text-xs text-gray-500 mt-4">This public board displays tokens only. Contact reception if your token is missing or your status looks incorrect.</p>
+        <Link to="/join" className="inline-block mt-5 font-semibold" style={{ color: '#7c3aed' }}>Join a queue</Link>
+      </div>
+    </main>
+  )
 }
-export default WaitingBoard;
+
+export default WaitingBoard
