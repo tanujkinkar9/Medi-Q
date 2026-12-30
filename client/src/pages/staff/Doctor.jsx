@@ -3,7 +3,7 @@ import { useStaffQueue } from '../../hooks/useStaffQueue'
 
 function Doctor() {
   const { queue, loading, error, actionError, callNext, updateStatus } = useStaffQueue()
-  const currentPatient = queue.find((patient) => patient.status === 'in-progress')
+  const currentPatient = queue.find((patient) => patient.status === 'in-consultation')
   const waiting = queue.filter((patient) => patient.status === 'waiting')
 
   return (

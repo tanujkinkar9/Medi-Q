@@ -1,10 +1,19 @@
 const mongoose = require('mongoose')
 
 const userSchema = new mongoose.Schema({
+    name: {
+        type: String,
+        required: true,
+        trim: true,
+        maxlength: 120
+    },
     email: {
         type: String,
         required: true,
-        unique: true
+        unique: true,
+        lowercase: true,
+        trim: true,
+        maxlength: 254
     },
     password: {
         type: String,
@@ -12,7 +21,17 @@ const userSchema = new mongoose.Schema({
     },
     role: {
         type: String,
-        required: true
+        required: true,
+        enum: ['platform-admin', 'clinic-admin', 'doctor', 'receptionist']
+    },
+    clinicId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Clinic',
+        default: null
+    },
+    active: {
+        type: Boolean,
+        default: true
     }
 }, { timestamps: true})
 

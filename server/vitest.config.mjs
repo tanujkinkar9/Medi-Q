@@ -1,0 +1,10 @@
+import { defineConfig } from 'vitest/config'
+
+export default defineConfig({
+    test: {
+        include: ['integration/**/*.integration.mjs'],
+        environment: 'node',
+        hookTimeout: 300000,
+        testTimeout: 300000
+    }
+})

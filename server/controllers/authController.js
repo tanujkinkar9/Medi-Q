@@ -1,66 +1,73 @@
 const User = require('../models/User')
+const Clinic = require('../models/Clinic')
 const bcrypt = require('bcrypt')
 const jwt = require('jsonwebtoken')
 
-const signupUser = async( req, res) => {
-    try {
-        const { email, password, role } = req.body
-
-        const existingUser = await User.findOne({ email })
-        if (existingUser) {
-            return res.status(400).json({ message: 'User already exists'})
-        }
-
-        const hashedPassword = await bcrypt.hash(password, 10)
-
-        const newUser = new User({
-            email,
-            password: hashedPassword,
-            role
-        })
-        await newUser.save()
-
-        res.status(201).json({ message: 'User created successfully'})
-    } catch (err) {
-        res.status(500).json({ message: 'Server error', error: err.message})
-    }
-}
+const cookieOptions = () => ({
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    maxAge: 8 * 60 * 60 * 1000,
+    path: '/'
+})
 
 const loginUser = async (req, res) => {
-    try {
-        const { email, password, role } = req.body
+    const body = req.body || {}
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
+    const password = typeof body.password === 'string' ? body.password : ''
+    if (!email || !password) {
+        return res.status(400).json({ message: 'Email and password are required' })
+    }
 
-        const user = await User.findOne({ email })
-        if (!user) {
-            return res.status(400).json({ message: 'Invalid email or password'})
-        }
+    const user = await User.findOne({ email })
+    if (!user || !user.active) {
+        return res.status(401).json({ message: 'Invalid email or password' })
+    }
 
-        const isMatch = await bcrypt.compare(password, user.password)
-        if (!isMatch){
-            return res.status(400).json({ message:'Invalid email or password'})
+    const isMatch = await bcrypt.compare(password, user.password)
+    if (!isMatch) {
+        return res.status(401).json({ message: 'Invalid email or password' })
+    }
+
+    const clinic = user.clinicId
+        ? await Clinic.findOne({ _id: user.clinicId, status: 'active' })
+            .select('name slug timezone')
+        : null
+    if (user.clinicId && !clinic) {
+        return res.status(403).json({ message: 'Clinic access is unavailable' })
+    }
+
+    const token = jwt.sign(
+        { id: user._id.toString(), role: user.role },
+        process.env.JWT_SECRET,
+        { expiresIn: '8h', algorithm: 'HS256' }
+    )
+    res.cookie('token', token, cookieOptions())
+    res.status(200).json({
+        message: 'Login successful',
+        user: {
+            id: user._id.toString(),
+            name: user.name,
+            email: user.email,
+            role: user.role,
+            clinicId: user.clinicId?.toString() || null,
+            clinic: clinic ? {
+                id: clinic._id.toString(),
+                name: clinic.name,
+                slug: clinic.slug,
+                timezone: clinic.timezone
+            } : null
         }
-       
-        if(user.role !== role) {
-            return res.status(400).json({ message: 'Role does not match'})
-        }
-        
-        const token = jwt.sign(
-            { id: user._id, role: user.role },
-            process.env.JWT_SECRET,
-            { expiresIn: '8h'}
-        )
-        res.cookie('token', token, {
-            httpOnly: true,
-            sameSite: 'strict',
-            maxAge: 8 * 60 * 60 * 1000
-        })
-        res.status(200).json({
-            message: 'Login successful',
-            user: { email: user.email, role: user.role }
-        })
-} catch (err){
-    res.status(500).json({ message: 'Server error',error: err.message})
+    })
 }
+
+const getSession = (req, res) => {
+    res.status(200).json({ user: req.user })
 }
 
-module.exports = { loginUser, signupUser }
+const logoutUser = (req, res) => {
+    res.clearCookie('token', { ...cookieOptions(), maxAge: undefined })
+    res.status(200).json({ message: 'Logged out' })
+}
+
+module.exports = { loginUser, getSession, logoutUser, cookieOptions }

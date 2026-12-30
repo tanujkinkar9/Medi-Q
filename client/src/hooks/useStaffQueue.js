@@ -20,33 +20,12 @@ export function useStaffQueue() {
   }, [])
 
   useEffect(() => {
-    let active = true
-    const fetchQueue = () => {
-      api.get('/queue/staff')
-        .then(({ data }) => {
-          if (active) {
-            setQueue(data)
-            setError('')
-          }
-        })
-        .catch((requestError) => {
-          if (active) {
-            setError(requestError.response?.data?.message || 'Unable to load the clinic queue.')
-          }
-        })
-        .finally(() => {
-          if (active) {
-            setLoading(false)
-          }
-        })
-    }
-    fetchQueue()
-    const timer = window.setInterval(fetchQueue, 5000)
+    queueMicrotask(refresh)
+    const timer = window.setInterval(refresh, 5000)
     return () => {
-      active = false
       window.clearInterval(timer)
     }
-  }, [])
+  }, [refresh])
 
   const updateStatus = async (id, status) => {
     setActionError('')
