@@ -2,13 +2,26 @@ const mongoose = require('mongoose')
 
 
 const queueSchema = new mongoose.Schema({
-    name: {
+    clinicId: {
+        type: mongoose.Schema.Types.ObjectId,
+        required: true,
+        ref: 'Clinic'
+    },
+    serviceDate: {
         type: String,
         required: true
     },
+    name: {
+        type: String,
+        required: true,
+        trim: true,
+        maxlength: 120
+    },
     phone: {
         type: String,
-        required:true
+        required: true,
+        trim: true,
+        maxlength: 30
     },
     token: {
         type: String,
@@ -16,10 +29,21 @@ const queueSchema = new mongoose.Schema({
     },
     status: {
         type: String,
+        enum: ['waiting', 'in-progress', 'done', 'cancelled'],
         default: 'waiting'
     }
     
 },{ timestamps: true })
+
+queueSchema.index(
+    { clinicId: 1, serviceDate: 1, token: 1 },
+    { unique: true, partialFilterExpression: { clinicId: { $exists: true } } }
+)
+queueSchema.index({ clinicId: 1, serviceDate: 1, status: 1, createdAt: 1 })
+queueSchema.index(
+    { clinicId: 1, serviceDate: 1 },
+    { unique: true, partialFilterExpression: { status: 'in-progress' } }
+)
 
 const Queue = mongoose.model('Queue', queueSchema)
 

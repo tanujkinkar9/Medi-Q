@@ -32,6 +32,18 @@ const getQueue = async (req, res) => {
   }
 }
 
+const getBoard = async (req, res) => {
+  try {
+    const board = await Queue.find({ status: 'waiting'})
+       .select('token status')
+       .sort({createdAt: 1})
+       res.status(200).json(board)
+  } catch (err){
+    //if try work na kare to ye erro print krdo
+    res.status(500).json({ message: 'Server error', error: err.message})
+  }
+}
+
 const markDone = async (req, res) => {
   try{
     const { id } = req.params
@@ -52,4 +64,4 @@ const updateStatus = async (req, res) => {
     res.status(500).json({message: 'Server error',error: err.message})
   }
 }
-module.exports = { joinQueue, getQueue,markDone, updateStatus }
+module.exports = { joinQueue, getQueue,markDone, updateStatus ,getBoard}
