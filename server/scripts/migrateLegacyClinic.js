@@ -94,7 +94,8 @@ const run = async () => {
                         update: {
                             $set: {
                                 clinicId,
-                                serviceDate: serviceDates.get(entry._id.toString())
+                                serviceDate: serviceDates.get(entry._id.toString()),
+                                status: entry.status === 'in-progress' ? 'in-consultation' : entry.status
                             }
                         }
                     }

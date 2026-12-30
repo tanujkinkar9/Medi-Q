@@ -1,21 +1,24 @@
+import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
-import Landing from './pages/patient/Landing'
-import ClinicSetupRequest from './pages/clinic/ClinicSetupRequest'
-import JoinQueue from './pages/patient/JoinQueue'
-import WaitingBoard from './pages/patient/WaitingBoard'
-import Login from './pages/staff/Login'
-import Doctor from './pages/staff/Doctor'
-import Receptionist from './pages/staff/Receptionist'
-import StaffManagement from './pages/admin/StaffManagement'
-import PlatformClinics from './pages/admin/PlatformClinics'
-import AcceptInvite from './pages/staff/AcceptInvite'
 import ProtectedRoute from './auth/ProtectedRoute'
 import { AuthProvider } from './auth/AuthContext.jsx'
+
+const Landing = lazy(() => import('./pages/patient/Landing'))
+const ClinicSetupRequest = lazy(() => import('./pages/clinic/ClinicSetupRequest'))
+const JoinQueue = lazy(() => import('./pages/patient/JoinQueue'))
+const WaitingBoard = lazy(() => import('./pages/patient/WaitingBoard'))
+const Login = lazy(() => import('./pages/staff/Login'))
+const Doctor = lazy(() => import('./pages/staff/Doctor'))
+const Receptionist = lazy(() => import('./pages/staff/Receptionist'))
+const StaffManagement = lazy(() => import('./pages/admin/StaffManagement'))
+const PlatformClinics = lazy(() => import('./pages/admin/PlatformClinics'))
+const AcceptInvite = lazy(() => import('./pages/staff/AcceptInvite'))
 
 function App() {
   return (
     <AuthProvider>
-      <Routes>
+      <Suspense fallback={<main className="p-8 text-gray-600">Loading…</main>}>
+        <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/clinic-setup" element={<ClinicSetupRequest />} />
         <Route path="/login" element={<Login />} />
@@ -55,7 +58,8 @@ function App() {
           }
         />
         <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+        </Routes>
+      </Suspense>
     </AuthProvider>
   )
 }

@@ -83,7 +83,7 @@ test('staff queue query is scoped to the authenticated clinic', async (t) => {
 
     assert.equal(res.statusCode, 200)
     assert.equal(queryFilter.clinicId, 'clinic-a')
-    assert.deepEqual(queryFilter.status.$in, ['waiting', 'in-progress'])
+    assert.deepEqual(queryFilter.status.$in, ['waiting', 'in-consultation'])
 })
 
 test('staff cannot update another clinic’s queue entry', async (t) => {
@@ -142,5 +142,5 @@ test('reception staff cannot mark a patient as consulted', async (t) => {
     }, res)
 
     assert.equal(res.statusCode, 403)
-    assert.match(responseBody.message, /only cancel patients/i)
+    assert.match(responseBody.message, /only doctors/i)
 })

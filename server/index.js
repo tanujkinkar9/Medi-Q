@@ -1,12 +1,78 @@
 const express = require('express')
+const http = require('http')
 const cors = require('cors')
 const cookieParser = require('cookie-parser')
 const helmet = require('helmet')
 const mongoose = require('mongoose')
+const compression = require('compression')
+const mongoSanitize = require('express-mongo-sanitize')
+const { Server } = require('socket.io')
+const jwt = require('jsonwebtoken')
 require('dotenv').config()
 
 const app = express()
 app.disable('x-powered-by')
+const allowedOrigins = (process.env.CLIENT_ORIGIN || 'http://localhost:5173,http://127.0.0.1:5173')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean)
+const httpServer = http.createServer(app)
+const io = new Server(httpServer, {
+    cors: {
+        origin: (origin, callback) => {
+            if (!origin || allowedOrigins.includes(origin)) {
+                return callback(null, true)
+            }
+            return callback(new Error('Origin is not allowed'))
+        },
+        credentials: true
+    }
+})
+const { initializeQueueSocket } = require('./socket/queueSocket')
+initializeQueueSocket(io)
+
+io.on('connection', (socket) => {
+    socket.on('queue:join-public', async (slug) => {
+        if (typeof slug !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) ||
+            slug.length > 120) {
+            socket.emit('queue:error', { message: 'Invalid clinic code' })
+            return
+        }
+        const clinic = await require('./models/Clinic').findOne({ slug, status: 'active' })
+            .select('_id slug')
+            .lean()
+        if (!clinic) {
+            socket.emit('queue:error', { message: 'Clinic not found' })
+            return
+        }
+        socket.join(`clinic:${clinic.slug}`)
+        socket.join(`clinic:${clinic._id}`)
+    })
+
+    const cookieHeader = socket.handshake.headers.cookie
+    if (!cookieHeader) {
+        return
+    }
+    const cookies = Object.fromEntries(cookieHeader.split(';').map((part) => {
+        const separator = part.indexOf('=')
+        return separator === -1
+            ? [part.trim(), '']
+            : [part.slice(0, separator).trim(), decodeURIComponent(part.slice(separator + 1).trim())]
+    }))
+    try {
+        const decoded = jwt.verify(cookies.token, process.env.JWT_SECRET, { algorithms: ['HS256'] })
+        require('./models/User').findById(decoded.id).select('role clinicId active').lean()
+            .then((user) => {
+                if (user && user.active && user.role === decoded.role && user.clinicId) {
+                    socket.join(`clinic:${user.clinicId}`)
+                }
+            })
+            .catch(() => {})
+    } catch {
+        // Public clients do not require staff authentication.
+    }
+})
+app.use(compression())
 
 const trustProxyHops = process.env.TRUST_PROXY_HOPS
     ? Number(process.env.TRUST_PROXY_HOPS)
@@ -15,11 +81,6 @@ if (!Number.isInteger(trustProxyHops) || trustProxyHops < 0) {
     throw new Error('TRUST_PROXY_HOPS must be a non-negative integer')
 }
 app.set('trust proxy', trustProxyHops || false)
-
-const allowedOrigins = (process.env.CLIENT_ORIGIN || 'http://localhost:5173,http://127.0.0.1:5173')
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean)
 
 const validateProductionConfiguration = (env = process.env) => {
     if (env.NODE_ENV !== 'production') {
@@ -38,6 +99,9 @@ const validateProductionConfiguration = (env = process.env) => {
     }
     if (!env.CLIENT_ORIGIN || !env.CLIENT_URL) {
         throw new Error('Production CLIENT_ORIGIN and CLIENT_URL must be configured')
+    }
+    if (env.TRUST_PROXY_HOPS !== '1') {
+        throw new Error('Production TRUST_PROXY_HOPS must be 1 behind the Render proxy')
     }
 
     const origins = env.CLIENT_ORIGIN.split(',').map((origin) => origin.trim())
@@ -80,6 +144,34 @@ app.use(cors({
 }))
 app.use(express.json({ limit: '20kb' }))
 app.use(cookieParser())
+app.use('/api', (req, res, next) => {
+    if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+        return next()
+    }
+    if (!req.cookies?.token) {
+        return next()
+    }
+
+    const origin = req.get('origin')
+    const fetchSite = req.get('sec-fetch-site')
+    if (!origin || !allowedOrigins.includes(origin) || fetchSite === 'cross-site') {
+        return res.status(403).json({ message: 'CSRF validation failed' })
+    }
+    return next()
+})
+app.use((req, res, next) => {
+    if (mongoSanitize.has(req.body) || mongoSanitize.has(req.params) ||
+        mongoSanitize.has(req.query)) {
+        return res.status(400).json({ message: 'Invalid input characters' })
+    }
+    if (req.body) {
+        req.body = mongoSanitize.sanitize(req.body, { replaceWith: '_' })
+    }
+    if (req.params) {
+        req.params = mongoSanitize.sanitize(req.params, { replaceWith: '_' })
+    }
+    return next()
+})
 app.use('/api', (req, res, next) => {
     res.set('Cache-Control', 'no-store')
     const origin = req.get('origin')
@@ -147,7 +239,7 @@ const startServer = async () => {
     console.log('MongoDB connected')
 
     const PORT = process.env.PORT || 5000
-    app.listen(PORT, () => {
+    httpServer.listen(PORT, () => {
         console.log(`Server listening on port ${PORT}`)
     })
 }
@@ -159,4 +251,4 @@ if (require.main === module) {
     })
 }
 
-module.exports = { app, startServer, validateProductionConfiguration }
+module.exports = { app, httpServer, io, startServer, validateProductionConfiguration }

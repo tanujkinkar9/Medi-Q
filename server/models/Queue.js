@@ -29,7 +29,7 @@ const queueSchema = new mongoose.Schema({
     },
     status: {
         type: String,
-        enum: ['waiting', 'in-progress', 'done', 'cancelled'],
+        enum: ['waiting', 'in-consultation', 'done', 'skipped', 'cancelled'],
         default: 'waiting'
     }
     
@@ -42,7 +42,7 @@ queueSchema.index(
 queueSchema.index({ clinicId: 1, serviceDate: 1, status: 1, createdAt: 1 })
 queueSchema.index(
     { clinicId: 1, serviceDate: 1 },
-    { unique: true, partialFilterExpression: { status: 'in-progress' } }
+    { unique: true, partialFilterExpression: { status: 'in-consultation' } }
 )
 
 const Queue = mongoose.model('Queue', queueSchema)

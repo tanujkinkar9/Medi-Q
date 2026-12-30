@@ -8,7 +8,8 @@ test('production configuration requires HTTPS origins and a strong JWT secret', 
         JWT_SECRET: 's'.repeat(32),
         MONGO_URI: 'mongodb+srv://database.example/mediq',
         CLIENT_ORIGIN: 'https://app.example.com',
-        CLIENT_URL: 'https://app.example.com'
+        CLIENT_URL: 'https://app.example.com',
+        TRUST_PROXY_HOPS: '1'
     }
     assert.doesNotThrow(() => validateProductionConfiguration(validConfiguration))
     assert.throws(() => validateProductionConfiguration({
@@ -40,6 +41,28 @@ test('API sets security headers, disables caching, and reports health', async (t
 
     const readyResponse = await fetch(`${rootUrl}/health/ready`)
     assert.equal(readyResponse.status, 503)
+})
+
+test('cross-site cookie-authenticated state changes are rejected', async (t) => {
+    const server = app.listen(0, '127.0.0.1')
+    await new Promise((resolve) => server.once('listening', resolve))
+    t.after(() => new Promise((resolve, reject) => {
+        server.close((error) => error ? reject(error) : resolve())
+    }))
+
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/queue/next`, {
+        method: 'POST',
+        headers: {
+            'Cookie': 'token=fake',
+            'Origin': 'http://localhost:5173',
+            'Sec-Fetch-Site': 'cross-site',
+            'Content-Type': 'application/json'
+        },
+        body: '{}'
+    })
+
+    assert.equal(response.status, 403)
+    assert.match((await response.json()).message, /CSRF validation failed/i)
 })
 
 test('login attempts are rate limited before credential processing', async (t) => {

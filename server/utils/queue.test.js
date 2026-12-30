@@ -19,11 +19,11 @@ test('password policy permits long passphrases within bcrypt byte limits', () =>
 })
 test('estimated waits use 15 minutes per patient ahead', () => {
     assert.deepEqual(addEstimatedWait([
-        { token: 'MQ-001', status: 'in-progress' },
+        { token: 'MQ-001', status: 'in-consultation' },
         { token: 'MQ-002', status: 'waiting' },
         { token: 'MQ-003', status: 'waiting' }
     ]), [
-        { token: 'MQ-001', status: 'in-progress', estimatedWaitMinutes: 0 },
+        { token: 'MQ-001', status: 'in-consultation', estimatedWaitMinutes: 0 },
         { token: 'MQ-002', status: 'waiting', estimatedWaitMinutes: 15 },
         { token: 'MQ-003', status: 'waiting', estimatedWaitMinutes: 30 }
     ])
@@ -48,17 +48,17 @@ test('patient contact input is bounded and validated', () => {
 })
 
 test('queue transitions allow normal progress and reject reopening completed tokens', () => {
-    assert.equal(canTransitionStatus('waiting', 'in-progress'), true)
-    assert.equal(canTransitionStatus('in-progress', 'done'), true)
+    assert.equal(canTransitionStatus('waiting', 'in-consultation'), true)
+    assert.equal(canTransitionStatus('in-consultation', 'done'), true)
     assert.equal(canTransitionStatus('waiting', 'done'), false)
     assert.equal(canTransitionStatus('done', 'waiting'), false)
     assert.equal(canTransitionStatus('waiting', 'unknown'), false)
 })
 
 test('only doctors can start or complete consultations; reception can cancel a waiting token', () => {
-    assert.equal(canUpdateStatus('doctor', 'waiting', 'in-progress'), true)
-    assert.equal(canUpdateStatus('doctor', 'in-progress', 'done'), true)
+    assert.equal(canUpdateStatus('doctor', 'waiting', 'in-consultation'), true)
+    assert.equal(canUpdateStatus('doctor', 'in-consultation', 'done'), true)
     assert.equal(canUpdateStatus('receptionist', 'waiting', 'cancelled'), true)
     assert.equal(canUpdateStatus('receptionist', 'waiting', 'done'), false)
-    assert.equal(canUpdateStatus('receptionist', 'in-progress', 'cancelled'), false)
+    assert.equal(canUpdateStatus('receptionist', 'in-consultation', 'cancelled'), false)
 })

@@ -4,7 +4,7 @@ const ESTIMATED_MINUTES_PER_PATIENT = 15
 
 const addEstimatedWait = (queue) => queue.map((entry, index) => ({
     ...(typeof entry.toObject === 'function' ? entry.toObject() : entry),
-    estimatedWaitMinutes: entry.status === 'in-progress'
+    estimatedWaitMinutes: entry.status === 'in-consultation'
         ? 0
         : index * ESTIMATED_MINUTES_PER_PATIENT
 }))
@@ -20,12 +20,12 @@ const getServiceDate = (timezone, date = new Date()) => {
     return `${values.year}-${values.month}-${values.day}`
 }
 
-const getNextToken = async (clinicId, serviceDate) => {
+const getNextToken = async (clinicId, serviceDate, session) => {
     try {
         const counter = await QueueCounter.findOneAndUpdate(
             { clinicId, serviceDate },
             { $inc: { value: 1 } },
-            { new: true, upsert: true, setDefaultsOnInsert: true }
+            { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true, session }
         )
         return `MQ-${String(counter.value).padStart(3, '0')}`
     } catch (error) {
@@ -36,7 +36,7 @@ const getNextToken = async (clinicId, serviceDate) => {
         const counter = await QueueCounter.findOneAndUpdate(
             { clinicId, serviceDate },
             { $inc: { value: 1 } },
-            { new: true }
+            { returnDocument: 'after', session }
         )
         if (!counter) {
             throw error
@@ -62,8 +62,8 @@ const isValidPatient = (name, phone) =>
     phone.replace(/\D/g, '').length <= 15
 
 const canTransitionStatus = (current, next) => ({
-    waiting: ['in-progress', 'cancelled'],
-    'in-progress': ['waiting', 'done', 'cancelled']
+    waiting: ['in-consultation', 'skipped', 'cancelled'],
+    'in-consultation': ['done', 'cancelled']
 }[current] || []).includes(next)
 
 const canUpdateStatus = (role, current, next) => {

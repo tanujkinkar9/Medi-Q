@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import api from '../../api'
+import { createQueueSocket } from '../../socket'
 
 function WaitingBoard() {
   const [searchParams] = useSearchParams()
@@ -10,53 +11,55 @@ function WaitingBoard() {
   const [queue, setQueue] = useState([])
   const [myStatus, setMyStatus] = useState(null)
   const [error, setError] = useState('')
+  const [loading, setLoading] = useState(Boolean(clinicSlug))
+
+  const fetchQueue = useCallback(async () => {
+    if (!clinicSlug) return
+    let active = true
+    try {
+      const [clinicResponse, queueResponse] = await Promise.all([
+        api.get(`/clinics/${encodeURIComponent(clinicSlug)}`),
+        api.get(`/clinics/${encodeURIComponent(clinicSlug)}/queue`)
+      ])
+      if (active) {
+        setClinic(clinicResponse.data)
+        setQueue(queueResponse.data.queue)
+        setMyStatus(null)
+        setError('')
+      }
+      if (token) {
+        try {
+          const tokenResponse = await api.get(`/clinics/${encodeURIComponent(clinicSlug)}/queue/${encodeURIComponent(token)}`)
+          if (active) setMyStatus(tokenResponse.data)
+        } catch (requestError) {
+          if (active) {
+            setError(requestError.response?.data?.message || 'Unable to load your token status.')
+          }
+        }
+      }
+    } catch (requestError) {
+      if (active) setError(requestError.response?.data?.message || 'Unable to load this clinic queue.')
+    } finally {
+      if (active) setLoading(false)
+    }
+  }, [clinicSlug, token])
 
   useEffect(() => {
     if (!clinicSlug) {
       return undefined
     }
-
-    let active = true
-    const fetchQueue = async () => {
-      try {
-        const [clinicResponse, queueResponse] = await Promise.all([
-          api.get(`/clinics/${encodeURIComponent(clinicSlug)}`),
-          api.get(`/clinics/${encodeURIComponent(clinicSlug)}/queue`)
-        ])
-        if (active) {
-          setClinic(clinicResponse.data)
-          setQueue(queueResponse.data.queue)
-          setMyStatus(null)
-          setError('')
-        }
-        if (token) {
-          try {
-            const tokenResponse = await api.get(`/clinics/${encodeURIComponent(clinicSlug)}/queue/${encodeURIComponent(token)}`)
-            if (active) {
-              setMyStatus(tokenResponse.data)
-            }
-          } catch (requestError) {
-            if (active) {
-              setError(requestError.response?.data?.message || 'Unable to load your token status.')
-            }
-          }
-        }
-      } catch (requestError) {
-        if (active) {
-          setError(requestError.response?.data?.message || 'Unable to load this clinic queue.')
-        }
-      }
-    }
-
-    fetchQueue()
-    const timer = window.setInterval(fetchQueue, 5000)
+    queueMicrotask(fetchQueue)
+    const socket = createQueueSocket()
+    socket.on('connect', () => socket.emit('queue:join-public', clinicSlug))
+    socket.on('queue:update', fetchQueue)
+    const timer = window.setInterval(fetchQueue, 15000)
     return () => {
-      active = false
+      socket.disconnect()
       window.clearInterval(timer)
     }
-  }, [clinicSlug, token])
+  }, [clinicSlug, fetchQueue])
 
-  const activeToken = queue.find((entry) => entry.status === 'in-progress')?.token
+  const activeToken = queue.find((entry) => entry.status === 'in-consultation')?.token
   const visibleError = clinicSlug ? error : 'Open this page using the link provided by your clinic.'
 
   return (
@@ -65,7 +68,7 @@ function WaitingBoard() {
         <Link to="/" className="font-bold text-xl" style={{ color: '#630ed4' }}>Medi-Q</Link>
         <header className="mt-7 mb-5">
           <h1 className="text-3xl font-bold text-gray-900">{clinic?.name || 'Clinic queue'}</h1>
-          <p className="text-gray-500 mt-1">Queue status refreshes automatically every five seconds.</p>
+          <p className="text-gray-500 mt-1">Queue status updates live when the clinic queue changes.</p>
         </header>
         {visibleError && <p role="alert" className="p-4 mb-5 rounded-xl bg-red-50 text-red-700">{visibleError}</p>}
         {myStatus && (
@@ -79,7 +82,7 @@ function WaitingBoard() {
                 <p className="mt-1">Estimated wait: ~{myStatus.estimatedWaitMinutes} min</p>
               </>
             )}
-            {myStatus.status === 'in-progress' && <p className="mt-1">Your consultation is in progress.</p>}
+            {myStatus.status === 'in-consultation' && <p className="mt-1">Your consultation is in progress.</p>}
             <p className="mt-3 text-xs opacity-80">Estimate uses 15 minutes per patient ahead and may vary.</p>
           </section>
         )}
@@ -94,13 +97,15 @@ function WaitingBoard() {
             <h2 className="font-semibold text-gray-900">Waiting tokens</h2>
             <span className="text-sm text-gray-500">{queue.filter((entry) => entry.status === 'waiting').length} waiting</span>
           </div>
-          {queue.filter((entry) => entry.status === 'waiting').length ? (
+          {loading ? (
+            <p className="py-4 text-gray-500">Loading queue…</p>
+          ) : queue.filter((entry) => entry.status === 'waiting').length ? (
             <ol className="divide-y divide-gray-100">
               {queue.filter((entry) => entry.status === 'waiting').map((entry, index) => (
                 <li key={entry.token} className="flex justify-between py-3">
                   <span>{index + 1}. <strong>{entry.token}</strong></span>
                   <span className="text-sm text-gray-500">
-                    {entry.status === 'in-progress'
+                    {entry.status === 'in-consultation'
                       ? 'In consultation'
                       : `Est. wait: ~${entry.estimatedWaitMinutes} min`}
                   </span>

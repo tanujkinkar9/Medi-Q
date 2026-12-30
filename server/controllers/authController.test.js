@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const bcrypt = require('bcrypt')
 const Clinic = require('../models/Clinic')
 const User = require('../models/User')
-const { loginUser } = require('./authController')
+const { loginUser, cookieOptions } = require('./authController')
 
 const response = () => ({
     statusCode: null,
@@ -76,10 +76,29 @@ test('staff login returns the clinic details needed by protected dashboards', as
     assert.equal(res.statusCode, 200)
     assert.ok(res.cookieValue)
     assert.equal(res.cookieOptions.httpOnly, true)
+    assert.equal(res.cookieOptions.sameSite, 'lax')
+    assert.equal(res.cookieOptions.secure, false)
     assert.deepEqual(res.body.user.clinic, {
         id: clinicId,
         name: clinic.name,
         slug: clinic.slug,
         timezone: clinic.timezone
     })
+})
+
+test('production cookies are secure and same-site lax', (t) => {
+    const originalNodeEnv = process.env.NODE_ENV
+    process.env.NODE_ENV = 'production'
+    t.after(() => {
+        if (originalNodeEnv === undefined) {
+            delete process.env.NODE_ENV
+        } else {
+            process.env.NODE_ENV = originalNodeEnv
+        }
+    })
+
+    const options = cookieOptions()
+    assert.equal(options.httpOnly, true)
+    assert.equal(options.secure, true)
+    assert.equal(options.sameSite, 'lax')
 })

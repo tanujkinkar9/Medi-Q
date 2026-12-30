@@ -101,18 +101,76 @@ This creates one platform administrator and does not expose a public administrat
 
 The intended online topology is a static React site plus a Node API and managed MongoDB deployment. The API and database are centrally hosted; clinic records are logically separated by server-enforced clinic IDs. This is **not** clinic-local storage and does not work offline.
 
-For production-like cookie behavior, serve the client and API on the same site, for example `app.example.com` and `api.example.com`, with HTTPS. Configure:
+For production cookie behavior, serve the client and proxied `/api` requests from the Vercel origin, with HTTPS. The browser therefore sees same-origin requests while Vercel forwards `/api/*` to Render. Configure:
 
 - API `MONGO_URI`: managed database connection string
 - API `JWT_SECRET`: long random secret stored only in the hosting provider’s secret manager
 - API `CLIENT_ORIGIN`: exact frontend origin(s), comma-separated if needed
 - API `CLIENT_URL`: canonical frontend origin used in invitation links
-- Client `VITE_API_URL`: API base URL ending in `/api`
+- Client `VITE_API_URL`: unset in production; set only to `http://localhost:5000/api` for local development
 - API `NODE_ENV=production`
 
-Do not use the example local values in production. Set `CLIENT_URL` to an HTTPS URL whose origin is listed in `CLIENT_ORIGIN`; production startup rejects weak example secrets and non-HTTPS origins. Set `TRUST_PROXY_HOPS` only when the server is behind a trusted proxy that overwrites forwarded-IP headers. The frontend defaults to the same-origin `/api` path in production; set `VITE_API_URL` to the full HTTPS API base URL ending in `/api` when using a separate API origin. Avoid frontend/API domains that are cross-site: browser cookie policy can block the authentication cookie even when CORS is configured.
+Do not use the example local values in production. Set `CLIENT_URL` to an HTTPS URL whose origin is listed in `CLIENT_ORIGIN`; production startup rejects weak example secrets and non-HTTPS origins. The production frontend uses same-origin `/api` requests; Vercel rewrites `/api/*` to the Render API before the SPA fallback. Set `TRUST_PROXY_HOPS=1` only for this Render-hosted proxy topology. The server must not read a forwarded IP unless its configured proxy chain overwrites and normalizes the forwarding headers; untrusted `X-Forwarded-*` values are not used without the trusted proxy configuration.
 
-The API exposes `/health/live` and `/health/ready` for deployment health checks. CI runs on GitHub Actions for pull requests and pushes to `main`, and checks the server tests, client lint/build, and npm dependency advisories. A deployment provider was not selected, so this repository does not automatically publish or deploy releases.
+### Render backend
+
+1. Create a Render Web Service from this repository and set the root directory to `server`.
+2. Use `npm ci` as the build command and `npm start` as the start command.
+3. Set `NODE_ENV=production`, `MONGO_URI`, `JWT_SECRET`, `CLIENT_ORIGIN`, and `CLIENT_URL`.
+4. Set `TRUST_PROXY_HOPS=1` for Render's reverse proxy.
+5. Use the Atlas replica-set connection string. The API health endpoints are `/health/live` and `/health/ready`.
+6. Configure Render's health check to use `/health/live`.
+
+### Vercel frontend
+
+1. Import the repository as a Vercel project and set the root directory to `client`.
+2. Keep the Vite build command and publish directory defaults (`npm run build`, `dist`).
+3. Keep `VITE_API_URL` unset in production. The application uses same-origin `/api`, and `client/vercel.json` rewrites that path to `https://mediq-api.onrender.com/api/:match*`.
+4. The included `client/vercel.json` rewrites client routes to `index.html`.
+
+### Cookie and CORS requirement
+
+The deployed frontend and API use the same Vercel origin for browser requests. This application sets the production auth cookie with `HttpOnly`, `Secure`, and `SameSite=Lax`. State-changing `/api` requests from staff dashboards require an allowed exact `Origin`; cross-site `Sec-Fetch-Site` requests are rejected. Configure:
+
+- `CLIENT_ORIGIN` to the exact Vercel origin, for example `https://mediq.vercel.app`
+- `CLIENT_URL` to the same canonical frontend HTTPS origin
+- `VITE_API_URL` only for local development; leave it unset in production
+
+Do not add paths or trailing slashes to `CLIENT_ORIGIN`, and do not use wildcard origins. Both Render and Vercel endpoints must use HTTPS in production.
+
+### Deployment dashboard settings
+
+In the Vercel project dashboard:
+
+- Set the Root Directory to `client`.
+- Set the Build Command to `npm run build`.
+- Set the Output Directory to `dist`.
+- Add no production `VITE_API_URL`; same-origin `/api` is intentional.
+- Disable Git-connected automatic production deployments. The deploy workflow in this repository performs the production deployment through `vercel deploy --prebuilt`.
+- Keep the GitHub repository connected only if the project settings also disable production auto-deploy; use preview deployments as desired.
+
+In the Render dashboard/service:
+
+- Set the service name or custom hostname to match the rewrite target. The included configuration uses `mediq-api.onrender.com`.
+- Set the Root Directory to `server`.
+- Set the Build Command to `npm ci`.
+- Set the Start Command to `npm start`.
+- Set `TRUST_PROXY_HOPS=1`.
+- Disable Render automatic deploys from Git. Trigger deploys only through `RENDER_DEPLOY_HOOK_URL` after GitHub CI succeeds.
+- Set the Health Check Path to `/health/live`.
+
+### GitHub deployment gating
+
+The CI workflow runs for pushes and pull requests. `.github/workflows/deploy.yml` runs only after a successful `CI` workflow result on `main`. Configure these GitHub Actions secrets:
+
+- `VERCEL_TOKEN`
+- `VERCEL_ORG_ID`
+- `VERCEL_PROJECT_ID`
+- `RENDER_DEPLOY_HOOK_URL`
+
+The deploy workflow will deploy the Vercel frontend and trigger the Render backend deploy hook only after a successful `CI` workflow result on `main`. It does not run for pull requests or unvalidated branches. Provider auto-deploy settings must be disabled separately in the Vercel and Render dashboards.
+
+The API exposes `/health/live` and `/health/ready` for deployment health checks. CI runs on GitHub Actions for pull requests and pushes to `main`, and checks server unit and integration tests, client unit and E2E tests, lint/build, and npm dependency advisories.
 
 ## API summary
 
@@ -143,6 +201,14 @@ The API exposes `/health/live` and `/health/ready` for deployment health checks.
 
 ## Checks
 
-After installing dependencies with `npm ci` in both `client` and `server`, run `npm run check` from the repository root. This runs the server tests, client lint, and client production build.
+After installing dependencies with `npm ci` in both `client` and `server`, run:
+
+```powershell
+npm run check
+npm --prefix server run test:vitest
+npm --prefix client run test:e2e
+```
+
+`npm run check` runs 22 server unit tests, 2 React Testing Library tests, client lint, and the client production build. `server run test:vitest` runs the mongodb-memory-server replica-set integration suite, including concurrent token generation and authorization boundaries. `client run test:e2e` runs the Chromium Playwright queue-flow test.
 
 GitHub Actions also runs npm dependency audits. For security guidance, see the [OWASP Authentication Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html) and [OWASP REST Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/REST_Security_Cheat_Sheet.html). These are engineering references, not a legal compliance determination.
