@@ -25,14 +25,6 @@ vi.mock('../../api', () => ({
   }
 }))
 
-vi.mock('../../socket', () => ({
-  createQueueSocket: () => ({
-    on: vi.fn(),
-    emit: vi.fn(),
-    disconnect: vi.fn()
-  })
-}))
-
 test('public waiting board shows tokens but not patient details', async () => {
   render(
     <MemoryRouter initialEntries={['/waiting?clinic=city-health-clinic&token=MQ-001']}>

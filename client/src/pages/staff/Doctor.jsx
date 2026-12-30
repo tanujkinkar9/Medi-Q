@@ -13,7 +13,7 @@ function Doctor() {
         <header className="flex flex-col gap-4 mb-8 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <h1 className="text-3xl font-bold text-gray-900">Doctor queue</h1>
-            <p className="text-gray-500 mt-1">Queue updates live when patients join or status changes.</p>
+            <p className="text-gray-500 mt-1">Queue refreshes automatically every five seconds.</p>
           </div>
           <button onClick={callNext} disabled={!waiting.length || Boolean(currentPatient)} className="px-5 py-3 rounded-xl text-white font-semibold disabled:opacity-50" style={{ background: '#7c3aed' }}>
             Call next patient

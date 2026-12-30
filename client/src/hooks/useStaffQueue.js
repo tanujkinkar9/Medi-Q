@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
 import api from '../api'
-import { createQueueSocket } from '../socket'
 
 export function useStaffQueue() {
   const [queue, setQueue] = useState([])
@@ -22,11 +21,8 @@ export function useStaffQueue() {
 
   useEffect(() => {
     queueMicrotask(refresh)
-    const socket = createQueueSocket()
-    socket.on('queue:update', refresh)
-    const timer = window.setInterval(refresh, 15000)
+    const timer = window.setInterval(refresh, 5000)
     return () => {
-      socket.disconnect()
       window.clearInterval(timer)
     }
   }, [refresh])

@@ -1,13 +1,10 @@
 const express = require('express')
-const http = require('http')
 const cors = require('cors')
 const cookieParser = require('cookie-parser')
 const helmet = require('helmet')
 const mongoose = require('mongoose')
 const compression = require('compression')
 const mongoSanitize = require('express-mongo-sanitize')
-const { Server } = require('socket.io')
-const jwt = require('jsonwebtoken')
 require('dotenv').config()
 
 const app = express()
@@ -16,62 +13,6 @@ const allowedOrigins = (process.env.CLIENT_ORIGIN || 'http://localhost:5173,http
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean)
-const httpServer = http.createServer(app)
-const io = new Server(httpServer, {
-    cors: {
-        origin: (origin, callback) => {
-            if (!origin || allowedOrigins.includes(origin)) {
-                return callback(null, true)
-            }
-            return callback(new Error('Origin is not allowed'))
-        },
-        credentials: true
-    }
-})
-const { initializeQueueSocket } = require('./socket/queueSocket')
-initializeQueueSocket(io)
-
-io.on('connection', (socket) => {
-    socket.on('queue:join-public', async (slug) => {
-        if (typeof slug !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) ||
-            slug.length > 120) {
-            socket.emit('queue:error', { message: 'Invalid clinic code' })
-            return
-        }
-        const clinic = await require('./models/Clinic').findOne({ slug, status: 'active' })
-            .select('_id slug')
-            .lean()
-        if (!clinic) {
-            socket.emit('queue:error', { message: 'Clinic not found' })
-            return
-        }
-        socket.join(`clinic:${clinic.slug}`)
-        socket.join(`clinic:${clinic._id}`)
-    })
-
-    const cookieHeader = socket.handshake.headers.cookie
-    if (!cookieHeader) {
-        return
-    }
-    const cookies = Object.fromEntries(cookieHeader.split(';').map((part) => {
-        const separator = part.indexOf('=')
-        return separator === -1
-            ? [part.trim(), '']
-            : [part.slice(0, separator).trim(), decodeURIComponent(part.slice(separator + 1).trim())]
-    }))
-    try {
-        const decoded = jwt.verify(cookies.token, process.env.JWT_SECRET, { algorithms: ['HS256'] })
-        require('./models/User').findById(decoded.id).select('role clinicId active').lean()
-            .then((user) => {
-                if (user && user.active && user.role === decoded.role && user.clinicId) {
-                    socket.join(`clinic:${user.clinicId}`)
-                }
-            })
-            .catch(() => {})
-    } catch {
-        // Public clients do not require staff authentication.
-    }
-})
 app.use(compression())
 
 const trustProxyHops = process.env.TRUST_PROXY_HOPS
@@ -239,7 +180,7 @@ const startServer = async () => {
     console.log('MongoDB connected')
 
     const PORT = process.env.PORT || 5000
-    httpServer.listen(PORT, () => {
+    app.listen(PORT, () => {
         console.log(`Server listening on port ${PORT}`)
     })
 }
@@ -251,4 +192,4 @@ if (require.main === module) {
     })
 }
 
-module.exports = { app, httpServer, io, startServer, validateProductionConfiguration }
+module.exports = { app, startServer, validateProductionConfiguration }

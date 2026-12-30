@@ -19,11 +19,11 @@ Clinic owners can submit a setup request for platform review; a platform adminis
 - Clinic admin and staff invitation acceptance
 - Role-protected staff screens and API endpoints
 - Patient queue join using a clinic code
-- Public live queue lookup using the clinic code, with optional personal token status and wait estimate
+- Public queue lookup using the clinic code, with optional personal token status and wait estimate
 - Public queue board and token status with no patient names or phone numbers
 - Staff queue view, walk-in entry, call-next, and status updates
 - Per-clinic daily token counters and clinic-local service dates
-- Five-second polling for queue views
+- Five-second polling for public and staff queue views
 - Approximate wait estimates on staff dashboards and the public waiting room, using 15 minutes per patient ahead
 - Explicit migration script for the previous single-clinic data model
 
@@ -168,7 +168,7 @@ The CI workflow runs for pushes and pull requests. `.github/workflows/deploy.yml
 - `VERCEL_PROJECT_ID`
 - `RENDER_DEPLOY_HOOK_URL`
 
-The deploy workflow will deploy the Vercel frontend and trigger the Render backend deploy hook only after a successful `CI` workflow result on `main`. It does not run for pull requests or unvalidated branches. Provider auto-deploy settings must be disabled separately in the Vercel and Render dashboards.
+The client polls queue endpoints every five seconds; Socket.IO is not used. The deploy workflow will deploy the Vercel frontend and trigger the Render backend deploy hook only after a successful `CI` workflow result on `main`. It does not run for pull requests or unvalidated branches. Provider auto-deploy settings must be disabled separately in the Vercel and Render dashboards.
 
 The API exposes `/health/live` and `/health/ready` for deployment health checks. CI runs on GitHub Actions for pull requests and pushes to `main`, and checks server unit and integration tests, client unit and E2E tests, lint/build, and npm dependency advisories.
 

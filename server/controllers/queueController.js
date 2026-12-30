@@ -8,7 +8,6 @@ const {
     isValidPatient,
     canUpdateStatus
 } = require('../utils/queue')
-const { emitQueueUpdate } = require('../socket/queueSocket')
 
 const publicQueueFields = 'token status -_id'
 
@@ -51,7 +50,6 @@ const joinQueue = async (req, res, next) => {
             await session.endSession()
         }
 
-        emitQueueUpdate(clinic._id, clinic.slug)
         return res.status(201).json({
             message: 'Queue joined successfully',
             clinic: { id: clinic._id, name: clinic.name, slug: clinic.slug },
@@ -189,7 +187,6 @@ const addWalkIn = async (req, res, next) => {
             status: 'waiting'
         })
 
-        emitQueueUpdate(req.user.clinicId, req.user.clinic.slug)
         return res.status(201).json({ queueEntry })
     } catch (error) {
         if (error.code === 11000) {
@@ -228,7 +225,6 @@ const callNext = async (req, res, next) => {
             return res.status(404).json({ message: 'There are no patients waiting' })
         }
 
-        emitQueueUpdate(req.user.clinicId, req.user.clinic.slug)
         return res.status(200).json({ queueEntry })
     } catch (error) {
         if (error.code === 11000) {
@@ -261,7 +257,6 @@ const updateStatus = async (req, res, next) => {
 
         entry.status = nextStatus
         await entry.save()
-        emitQueueUpdate(req.user.clinicId, req.user.clinic.slug)
         return res.status(200).json({ queueEntry: entry })
     } catch (error) {
         if (error.name === 'CastError') {

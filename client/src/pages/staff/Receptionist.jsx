@@ -35,7 +35,7 @@ function Receptionist() {
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <h1 className="text-3xl font-bold text-gray-900">Reception dashboard</h1>
-              <p className="text-gray-500 mt-1">Manage today’s queue and register walk-in patients. Live updates are enabled.</p>
+              <p className="text-gray-500 mt-1">Manage today’s queue and register walk-in patients. Queue refreshes every five seconds.</p>
             </div>
             <a href="#register-walk-in" className="px-5 py-3 rounded-xl text-white font-semibold" style={{ background: '#7c3aed' }}>
               Register walk-in

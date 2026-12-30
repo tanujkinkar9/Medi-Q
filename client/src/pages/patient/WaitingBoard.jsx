@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import api from '../../api'
-import { createQueueSocket } from '../../socket'
 
 function WaitingBoard() {
   const [searchParams] = useSearchParams()
@@ -49,12 +48,8 @@ function WaitingBoard() {
       return undefined
     }
     queueMicrotask(fetchQueue)
-    const socket = createQueueSocket()
-    socket.on('connect', () => socket.emit('queue:join-public', clinicSlug))
-    socket.on('queue:update', fetchQueue)
-    const timer = window.setInterval(fetchQueue, 15000)
+    const timer = window.setInterval(fetchQueue, 5000)
     return () => {
-      socket.disconnect()
       window.clearInterval(timer)
     }
   }, [clinicSlug, fetchQueue])
@@ -68,7 +63,7 @@ function WaitingBoard() {
         <Link to="/" className="font-bold text-xl" style={{ color: '#630ed4' }}>Medi-Q</Link>
         <header className="mt-7 mb-5">
           <h1 className="text-3xl font-bold text-gray-900">{clinic?.name || 'Clinic queue'}</h1>
-          <p className="text-gray-500 mt-1">Queue status updates live when the clinic queue changes.</p>
+          <p className="text-gray-500 mt-1">Queue status refreshes automatically every five seconds.</p>
         </header>
         {visibleError && <p role="alert" className="p-4 mb-5 rounded-xl bg-red-50 text-red-700">{visibleError}</p>}
         {myStatus && (
