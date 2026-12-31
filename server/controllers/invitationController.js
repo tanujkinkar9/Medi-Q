@@ -8,15 +8,16 @@ const { hasValidPasswordLength } = require('../utils/password')
 
 const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex')
 
-const findValidInvitation = async (token) => {
+const findValidInvitation = (token, session) => {
     if (typeof token !== 'string' || !/^[a-f0-9]{64}$/i.test(token)) {
         return null
     }
-    return Invitation.findOne({
+    const query = Invitation.findOne({
         tokenHash: hashToken(token),
         acceptedAt: null,
         expiresAt: { $gt: new Date() }
     })
+    return session ? query.session(session) : query
 }
 
 const getInvitation = async (req, res) => {
@@ -56,7 +57,7 @@ const acceptInvitation = async (req, res) => {
         let invitedUser
         const passwordHash = await bcrypt.hash(password, 12)
         await session.withTransaction(async () => {
-            const invitation = await findValidInvitation(token).session(session)
+            const invitation = await findValidInvitation(token, session)
             if (!invitation) {
                 const error = new Error('Invitation is invalid, expired, or already used')
                 error.status = 409
