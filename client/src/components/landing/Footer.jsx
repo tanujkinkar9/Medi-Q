@@ -11,7 +11,7 @@ function Footer() {
         {import.meta.env.VITE_DEMO_EMAIL?.trim() ? (
           <a href={`mailto:${contactEmail}`} className="text-sm text-gray-600 underline decoration-purple-300 underline-offset-4">{contactEmail}</a>
         ) : (
-          <p className="text-sm text-gray-600">{contactEmail}</p>
+          <p className="text-sm text-gray-600">infomediq96gmail.com</p>
         )}
       </div>
     </footer>

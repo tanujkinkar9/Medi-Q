@@ -76,7 +76,7 @@ const listClinics = async (req, res) => {
 
 const getPublicClinic = async (req, res) => {
     const clinic = await Clinic.findOne({ slug: req.params.slug, status: 'active' })
-        .select('name slug')
+        .select('name slug averageConsultationMinutes')
     if (!clinic) {
         return res.status(404).json({ message: 'Clinic not found' })
     }

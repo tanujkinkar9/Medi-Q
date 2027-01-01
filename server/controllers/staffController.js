@@ -1,4 +1,5 @@
 const mongoose = require('mongoose')
+const Clinic = require('../models/Clinic')
 const User = require('../models/User')
 const Invitation = require('../models/Invitation')
 const { createInvitation, getInvitationUrl } = require('../utils/invitations')
@@ -110,4 +111,47 @@ const revokeInvitation = async (req, res) => {
     return res.status(200).json({ message: 'Invitation revoked' })
 }
 
-module.exports = { listStaff, createStaff, updateStaffActive, revokeInvitation }
+const getClinicSettings = async (req, res) => {
+    const clinic = await Clinic.findOne({ _id: req.user.clinicId, status: 'active' })
+        .select('name slug averageConsultationMinutes')
+    if (!clinic) {
+        return res.status(404).json({ message: 'Clinic not found' })
+    }
+    return res.status(200).json({
+        name: clinic.name,
+        slug: clinic.slug,
+        averageConsultationMinutes: clinic.averageConsultationMinutes
+    })
+}
+
+const updateClinicSettings = async (req, res) => {
+    const minutes = req.body?.averageConsultationMinutes
+    if (!Number.isInteger(minutes) || minutes < 11 || minutes > 15) {
+        return res.status(400).json({
+            message: 'Average consultation time must be between 11 and 15 minutes'
+        })
+    }
+
+    const clinic = await Clinic.findOneAndUpdate(
+        { _id: req.user.clinicId, status: 'active' },
+        { $set: { averageConsultationMinutes: minutes } },
+        { returnDocument: 'after', runValidators: true }
+    ).select('name slug averageConsultationMinutes')
+    if (!clinic) {
+        return res.status(404).json({ message: 'Clinic not found' })
+    }
+    return res.status(200).json({
+        name: clinic.name,
+        slug: clinic.slug,
+        averageConsultationMinutes: clinic.averageConsultationMinutes
+    })
+}
+
+module.exports = {
+    listStaff,
+    createStaff,
+    updateStaffActive,
+    revokeInvitation,
+    getClinicSettings,
+    updateClinicSettings
+}

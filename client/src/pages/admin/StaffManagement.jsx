@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
+import { QRCodeSVG } from 'qrcode.react'
 import Sidebar from '../../components/Sidebar'
 import api from '../../api'
 
 function StaffManagement() {
   const [staff, setStaff] = useState([])
   const [invitations, setInvitations] = useState([])
+  const [clinic, setClinic] = useState(null)
+  const [averageConsultationMinutes, setAverageConsultationMinutes] = useState(15)
   const [email, setEmail] = useState('')
   const [role, setRole] = useState('doctor')
   const [inviteUrl, setInviteUrl] = useState('')
@@ -13,6 +16,8 @@ function StaffManagement() {
   const [submitting, setSubmitting] = useState(false)
   const [updatingStaffId, setUpdatingStaffId] = useState('')
   const [revokingInvitationId, setRevokingInvitationId] = useState('')
+  const [settingsSaving, setSettingsSaving] = useState(false)
+  const [settingsMessage, setSettingsMessage] = useState('')
 
   const loadStaff = useCallback(async () => {
     try {
@@ -29,11 +34,13 @@ function StaffManagement() {
 
   useEffect(() => {
     let active = true
-    api.get('/admin/staff')
-      .then(({ data }) => {
+    Promise.all([api.get('/admin/staff'), api.get('/admin/clinic/settings')])
+      .then(([staffResponse, clinicResponse]) => {
         if (active) {
-          setStaff(data.staff)
-          setInvitations(data.invitations)
+          setStaff(staffResponse.data.staff)
+          setInvitations(staffResponse.data.invitations)
+          setClinic(clinicResponse.data)
+          setAverageConsultationMinutes(clinicResponse.data.averageConsultationMinutes)
           setError('')
         }
       })
@@ -51,6 +58,29 @@ function StaffManagement() {
       active = false
     }
   }, [])
+
+  const handleSaveSettings = async (event) => {
+    event.preventDefault()
+    setError('')
+    setSettingsMessage('')
+    setSettingsSaving(true)
+    try {
+      const { data } = await api.patch('/admin/clinic/settings', {
+        averageConsultationMinutes: Number(averageConsultationMinutes)
+      })
+      setClinic(data)
+      setAverageConsultationMinutes(data.averageConsultationMinutes)
+      setSettingsMessage('Clinic settings saved.')
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || 'Unable to save clinic settings.')
+    } finally {
+      setSettingsSaving(false)
+    }
+  }
+
+  const joinUrl = clinic
+    ? `${window.location.origin}/join?clinic=${encodeURIComponent(clinic.slug)}`
+    : ''
 
   const handleInvite = async (event) => {
     event.preventDefault()
@@ -117,6 +147,46 @@ function StaffManagement() {
             <p className="text-sm text-green-800 mt-1">Email delivery is not configured. This link is shown only once.</p>
             <input readOnly value={inviteUrl} aria-label="One-time staff invitation link" className="w-full mt-3 p-3 rounded-lg bg-white border border-green-200" onFocus={(event) => event.target.select()} />
           </section>
+        )}
+        {clinic && (
+          <div className="grid gap-6 mb-6 lg:grid-cols-2">
+            <form onSubmit={handleSaveSettings} className="bg-white rounded-2xl p-6 h-fit" style={{ border: '1px solid #ede9fb' }}>
+              <h2 className="font-semibold text-gray-900 mb-2">Clinic settings</h2>
+              <p className="text-sm text-gray-500 mb-4">Set the average consultation time used in queue wait estimates.</p>
+              <label htmlFor="average-consultation-time" className="block text-sm font-medium mb-1">Average consultation time</label>
+              <select
+                id="average-consultation-time"
+                value={averageConsultationMinutes}
+                onChange={(event) => setAverageConsultationMinutes(Number(event.target.value))}
+                className="w-full p-3 rounded-lg mb-4 border border-purple-100"
+              >
+                {[11, 12, 13, 14, 15].map((minutes) => (
+                  <option key={minutes} value={minutes}>{minutes} minutes</option>
+                ))}
+              </select>
+              {settingsMessage && <p role="status" className="text-sm text-green-700 mb-3">{settingsMessage}</p>}
+              <button type="submit" disabled={settingsSaving} className="px-5 py-3 rounded-xl text-white font-semibold disabled:opacity-60" style={{ background: '#7c3aed' }}>
+                {settingsSaving ? 'Saving…' : 'Save clinic settings'}
+              </button>
+            </form>
+            <section id="clinic-qr-print" className="bg-white rounded-2xl p-6 h-fit text-center" style={{ border: '1px solid #ede9fb' }}>
+              <h2 className="font-semibold text-gray-900 mb-2">Patient join QR code</h2>
+              <p className="text-sm text-gray-500 mb-4">Patients can scan this code to open the join page with your clinic code filled in.</p>
+              <div role="img" aria-label="Clinic join QR code" className="inline-block bg-white p-3">
+                <QRCodeSVG value={joinUrl} size={192} />
+              </div>
+              <p className="text-sm text-gray-600 mt-3">{clinic.slug}</p>
+              <input
+                readOnly
+                value={joinUrl}
+                aria-label="Patient join link"
+                className="w-full mt-3 p-2 text-sm text-center rounded-lg border border-purple-100"
+              />
+              <button type="button" onClick={() => window.print()} className="mt-4 px-5 py-3 rounded-xl text-white font-semibold print:hidden" style={{ background: '#7c3aed' }}>
+                Print QR code
+              </button>
+            </section>
+          </div>
         )}
         <div className="grid gap-6 xl:grid-cols-[minmax(18rem,1fr)_minmax(0,2fr)]">
           <form onSubmit={handleInvite} className="bg-white rounded-2xl p-6 h-fit" style={{ border: '1px solid #ede9fb' }}>

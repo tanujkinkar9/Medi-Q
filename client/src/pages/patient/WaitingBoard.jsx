@@ -23,7 +23,6 @@ function WaitingBoard() {
       if (active) {
         setClinic(clinicResponse.data)
         setQueue(queueResponse.data.queue)
-        setMyStatus(null)
         setError('')
       }
       if (token) {
@@ -78,7 +77,9 @@ function WaitingBoard() {
               </>
             )}
             {myStatus.status === 'in-consultation' && <p className="mt-1">Your consultation is in progress.</p>}
-            <p className="mt-3 text-xs opacity-80">Estimate uses 15 minutes per patient ahead and may vary.</p>
+            <p className="mt-3 text-xs opacity-80">
+              Estimate uses {myStatus.averageConsultationMinutes} minutes per patient ahead and may vary.
+            </p>
           </section>
         )}
         {activeToken && (

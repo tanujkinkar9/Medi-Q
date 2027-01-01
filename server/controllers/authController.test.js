@@ -45,7 +45,8 @@ test('staff login returns the clinic details needed by protected dashboards', as
         _id: { toString: () => clinicId },
         name: 'City Health Clinic',
         slug: 'city-health-clinic',
-        timezone: 'Asia/Kolkata'
+        timezone: 'Asia/Kolkata',
+        averageConsultationMinutes: 15
     }
     let clinicFilter
     User.findOne = async () => user
@@ -82,7 +83,8 @@ test('staff login returns the clinic details needed by protected dashboards', as
         id: clinicId,
         name: clinic.name,
         slug: clinic.slug,
-        timezone: clinic.timezone
+        timezone: clinic.timezone,
+        averageConsultationMinutes: clinic.averageConsultationMinutes
     })
 })
 
