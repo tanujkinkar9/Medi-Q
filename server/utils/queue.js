@@ -1,12 +1,12 @@
 const QueueCounter = require('../models/QueueCounter')
 
-const ESTIMATED_MINUTES_PER_PATIENT = 15
+const DEFAULT_AVERAGE_CONSULTATION_MINUTES = 15
 
-const addEstimatedWait = (queue) => queue.map((entry, index) => ({
+const addEstimatedWait = (queue, averageConsultationMinutes = DEFAULT_AVERAGE_CONSULTATION_MINUTES) => queue.map((entry, index) => ({
     ...(typeof entry.toObject === 'function' ? entry.toObject() : entry),
     estimatedWaitMinutes: entry.status === 'in-consultation'
         ? 0
-        : index * ESTIMATED_MINUTES_PER_PATIENT
+        : index * averageConsultationMinutes
 }))
 
 const getServiceDate = (timezone, date = new Date()) => {
@@ -61,6 +61,8 @@ const isValidPatient = (name, phone) =>
     phone.replace(/\D/g, '').length >= 7 &&
     phone.replace(/\D/g, '').length <= 15
 
+const normalizePhone = (phone) => phone.replace(/\D/g, '')
+
 const canTransitionStatus = (current, next) => ({
     waiting: ['in-consultation', 'skipped', 'cancelled'],
     'in-consultation': ['done', 'cancelled']
@@ -76,12 +78,13 @@ const canUpdateStatus = (role, current, next) => {
 }
 
 module.exports = {
-    ESTIMATED_MINUTES_PER_PATIENT,
+    DEFAULT_AVERAGE_CONSULTATION_MINUTES,
     addEstimatedWait,
     getServiceDate,
     getNextToken,
     slugify,
     isValidPatient,
+    normalizePhone,
     canTransitionStatus,
     canUpdateStatus
 }

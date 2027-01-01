@@ -9,3 +9,22 @@ html {
     scroll-behavior: auto;
   }
 }
+
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+
+  #clinic-qr-print,
+  #clinic-qr-print * {
+    visibility: visible !important;
+  }
+
+  #clinic-qr-print {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+}

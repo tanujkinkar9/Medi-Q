@@ -19,6 +19,11 @@ const clinicSchema = new mongoose.Schema({
         type: String,
         default: 'Asia/Kolkata'
     },
+    averageConsultationMinutes: {
+        type: Number,
+        enum: [11, 12, 13, 14, 15],
+        default: 15
+    },
     status: {
         type: String,
         enum: ['active', 'suspended'],

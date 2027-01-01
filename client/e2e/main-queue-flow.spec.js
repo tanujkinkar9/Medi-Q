@@ -27,7 +27,11 @@ test('patient joins a clinic queue and sees a token on the public board', async 
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ name: 'City Health Clinic', slug: 'city-health-clinic' })
+      body: JSON.stringify({
+        name: 'City Health Clinic',
+        slug: 'city-health-clinic',
+        averageConsultationMinutes: 15
+      })
     })
   })
   await page.route('**/api/clinics/city-health-clinic/queue/MQ-001', async (route) => {
@@ -38,7 +42,8 @@ test('patient joins a clinic queue and sees a token on the public board', async 
         token: 'MQ-001',
         status: 'waiting',
         peopleAhead: 0,
-        estimatedWaitMinutes: 0
+        estimatedWaitMinutes: 0,
+        averageConsultationMinutes: 15
       })
     })
   })
@@ -51,4 +56,5 @@ test('patient joins a clinic queue and sees a token on the public board', async 
   await expect(page).toHaveURL(/\/waiting\?.*token=MQ-001/)
   await expect(page.getByText('City Health Clinic')).toBeVisible()
   await expect(page.getByText('MQ-001', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText(/estimate uses 15 minutes per patient ahead/i)).toBeVisible()
 })

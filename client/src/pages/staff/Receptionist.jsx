@@ -16,7 +16,16 @@ function Receptionist() {
     setSuccess('')
     setSubmitting(true)
     try {
-      const entry = await addWalkIn({ name, phone })
+      let entry
+      try {
+        entry = await addWalkIn({ name, phone })
+      } catch (requestError) {
+        if (!requestError.response?.data?.confirmationRequired ||
+          !window.confirm('An active queue entry already exists for this phone number today. Add another walk-in token anyway?')) {
+          throw requestError
+        }
+        entry = await addWalkIn({ name, phone, confirmDuplicate: true })
+      }
       setName('')
       setPhone('')
       setSuccess(`Added ${entry.token} to the queue.`)
@@ -95,7 +104,7 @@ function Receptionist() {
                 </table>
               </div>
             ) : <p className="p-5 text-gray-500">The queue is empty.</p>}
-            <p className="px-5 pb-4 text-xs text-gray-500">Wait estimates use 15 minutes per patient ahead and may vary.</p>
+            <p className="px-5 pb-4 text-xs text-gray-500">Wait estimates use the clinic average consultation time and may vary.</p>
           </section>
           <form id="register-walk-in" onSubmit={handleAddWalkIn} className="bg-white rounded-2xl p-6 shadow-sm h-fit scroll-mt-6" style={{ border: '1px solid #ede9fb' }}>
             <h2 className="font-semibold text-gray-900 mb-2">Register walk-in patient</h2>

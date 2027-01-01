@@ -31,7 +31,7 @@ const loginUser = async (req, res) => {
 
     const clinic = user.clinicId
         ? await Clinic.findOne({ _id: user.clinicId, status: 'active' })
-            .select('name slug timezone')
+            .select('name slug timezone averageConsultationMinutes')
         : null
     if (user.clinicId && !clinic) {
         return res.status(403).json({ message: 'Clinic access is unavailable' })
@@ -55,7 +55,8 @@ const loginUser = async (req, res) => {
                 id: clinic._id.toString(),
                 name: clinic.name,
                 slug: clinic.slug,
-                timezone: clinic.timezone
+                timezone: clinic.timezone,
+                averageConsultationMinutes: clinic.averageConsultationMinutes
             } : null
         }
     })

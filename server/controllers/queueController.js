@@ -6,14 +6,31 @@ const {
     getServiceDate,
     getNextToken,
     isValidPatient,
+    normalizePhone,
     canUpdateStatus
 } = require('../utils/queue')
 
 const publicQueueFields = 'token status -_id'
+const activeStatuses = ['waiting', 'in-consultation']
+const duplicatePhoneMessage = 'An active queue entry already exists for this phone number today.'
 
 const findActiveClinic = (slug) => {
-    const query = Clinic.findOne({ slug, status: 'active' }).select('name slug timezone')
+    const query = Clinic.findOne({ slug, status: 'active' })
+        .select('name slug timezone averageConsultationMinutes')
     return typeof query.lean === 'function' ? query.lean() : query
+}
+
+const hasActivePhoneEntry = async (clinicId, serviceDate, normalizedPhone, session) => {
+    let query = Queue.findOne({
+        clinicId,
+        serviceDate,
+        normalizedPhone,
+        status: { $in: activeStatuses }
+    }).select('_id')
+    if (session) {
+        query = query.session(session)
+    }
+    return Boolean(await query)
 }
 
 const joinQueue = async (req, res, next) => {
@@ -30,17 +47,25 @@ const joinQueue = async (req, res, next) => {
             })
         }
 
+        const normalizedPhone = normalizePhone(phone)
         const serviceDate = getServiceDate(clinic.timezone)
         const session = await mongoose.startSession()
         let queueEntry
         try {
             await session.withTransaction(async () => {
+                if (await hasActivePhoneEntry(clinic._id, serviceDate, normalizedPhone, session)) {
+                    const error = new Error(duplicatePhoneMessage)
+                    error.code = 'ACTIVE_PHONE_DUPLICATE'
+                    throw error
+                }
                 const token = await getNextToken(clinic._id, serviceDate, session)
                 const [created] = await Queue.create([{
                     clinicId: clinic._id,
                     serviceDate,
                     name: name.trim(),
                     phone: phone.trim(),
+                    normalizedPhone,
+                    phoneUniqueKey: normalizedPhone,
                     token,
                     status: 'waiting'
                 }], { session })
@@ -58,7 +83,13 @@ const joinQueue = async (req, res, next) => {
             serviceDate
         })
     } catch (error) {
+        if (error.code === 'ACTIVE_PHONE_DUPLICATE') {
+            return res.status(409).json({ message: duplicatePhoneMessage })
+        }
         if (error.code === 11000) {
+            if (error.keyPattern?.phoneUniqueKey) {
+                return res.status(409).json({ message: duplicatePhoneMessage })
+            }
             return res.status(409).json({ message: 'Please retry; the queue token could not be reserved' })
         }
         return next(error)
@@ -85,8 +116,12 @@ const getQueue = async (req, res, next) => {
             : await sortedQueue
 
         return res.status(200).json({
-            queue: addEstimatedWait(queue),
-            clinic: { name: clinic.name, slug: clinic.slug }
+            queue: addEstimatedWait(queue, clinic.averageConsultationMinutes),
+            clinic: {
+                name: clinic.name,
+                slug: clinic.slug,
+                averageConsultationMinutes: clinic.averageConsultationMinutes
+            }
         })
     } catch (error) {
         return next(error)
@@ -127,14 +162,22 @@ const getPatientQueueStatus = async (req, res, next) => {
                 status: 'waiting',
                 createdAt: { $lt: entry.createdAt }
             })
-            estimatedWaitMinutes = peopleAhead * 15
+            const consultationsAhead = await Queue.countDocuments({
+                clinicId: clinic._id,
+                serviceDate,
+                status: 'in-consultation',
+                createdAt: { $lt: entry.createdAt }
+            })
+            estimatedWaitMinutes = (peopleAhead + consultationsAhead) *
+                clinic.averageConsultationMinutes
         }
 
         return res.status(200).json({
             token: entry.token,
             status: entry.status,
             peopleAhead,
-            estimatedWaitMinutes
+            estimatedWaitMinutes,
+            averageConsultationMinutes: clinic.averageConsultationMinutes
         })
     } catch (error) {
         return next(error)
@@ -158,7 +201,10 @@ const getStaffQueue = async (req, res, next) => {
             ? await sortedQueue.lean()
             : await sortedQueue
 
-        return res.status(200).json(addEstimatedWait(queue))
+        return res.status(200).json(addEstimatedWait(
+            queue,
+            req.user.clinic.averageConsultationMinutes
+        ))
     } catch (error) {
         return next(error)
     }
@@ -176,13 +222,28 @@ const addWalkIn = async (req, res, next) => {
             })
         }
 
+        const normalizedPhone = normalizePhone(phone)
         const serviceDate = getServiceDate(req.user.clinic.timezone)
+        const confirmDuplicate = req.body?.confirmDuplicate === true
+        const duplicateExists = await hasActivePhoneEntry(
+            req.user.clinicId,
+            serviceDate,
+            normalizedPhone
+        )
+        if (duplicateExists && !confirmDuplicate) {
+            return res.status(409).json({
+                message: `${duplicatePhoneMessage} Confirm to add this walk-in anyway.`,
+                confirmationRequired: true
+            })
+        }
         const token = await getNextToken(req.user.clinicId, serviceDate)
         const queueEntry = await Queue.create({
             clinicId: req.user.clinicId,
             serviceDate,
             name: name.trim(),
             phone: phone.trim(),
+            normalizedPhone,
+            ...(!duplicateExists ? { phoneUniqueKey: normalizedPhone } : {}),
             token,
             status: 'waiting'
         })
@@ -190,6 +251,12 @@ const addWalkIn = async (req, res, next) => {
         return res.status(201).json({ queueEntry })
     } catch (error) {
         if (error.code === 11000) {
+            if (error.keyPattern?.phoneUniqueKey) {
+                return res.status(409).json({
+                    message: duplicatePhoneMessage,
+                    confirmationRequired: true
+                })
+            }
             return res.status(409).json({ message: 'Please retry; the queue token could not be reserved' })
         }
         return next(error)

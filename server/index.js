@@ -176,6 +176,8 @@ const startServer = async () => {
         require('./models/Invitation'),
         require('./models/ClinicRequest')
     ]
+    await require('./scripts/backfillActiveQueuePhones')
+        .backfillActiveQueuePhones(models.find((model) => model.modelName === 'Queue'))
     await Promise.all(models.map((model) => model.createIndexes()))
     console.log('MongoDB connected')
 

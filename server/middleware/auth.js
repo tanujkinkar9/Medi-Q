@@ -26,7 +26,8 @@ const requireAuth = async (req, res, next) => {
 
         let clinic = null
         if (user.clinicId) {
-            clinic = await Clinic.findById(user.clinicId).select('name slug status timezone')
+            clinic = await Clinic.findById(user.clinicId)
+                .select('name slug status timezone averageConsultationMinutes')
             if (!clinic || clinic.status !== 'active') {
                 return res.status(403).json({ message: 'Clinic access is unavailable' })
             }
@@ -44,7 +45,8 @@ const requireAuth = async (req, res, next) => {
                 id: clinic._id.toString(),
                 name: clinic.name,
                 slug: clinic.slug,
-                timezone: clinic.timezone
+                timezone: clinic.timezone,
+                averageConsultationMinutes: clinic.averageConsultationMinutes
             } : null
         }
         return next()

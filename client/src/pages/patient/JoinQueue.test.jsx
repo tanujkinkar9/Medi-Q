@@ -1,7 +1,6 @@
-import { render, screen } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { expect, test, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { afterEach, expect, test, vi } from 'vitest'
 import JoinQueue from './JoinQueue'
 import api from '../../api'
 
@@ -10,6 +9,13 @@ vi.mock('../../api', () => ({
     post: vi.fn()
   }
 }))
+
+afterEach(cleanup)
+
+function WaitingLocation() {
+  const location = useLocation()
+  return <p>Live status URL: {location.pathname}{location.search}</p>
+}
 
 test('patient can join a clinic queue and receive a token', async () => {
   api.post.mockResolvedValue({
@@ -23,16 +29,16 @@ test('patient can join a clinic queue and receive a token', async () => {
     <MemoryRouter initialEntries={['/join?clinic=city-health-clinic']}>
       <Routes>
         <Route path="/join" element={<JoinQueue />} />
-        <Route path="/waiting" element={<p>Waiting page</p>} />
+        <Route path="/waiting" element={<WaitingLocation />} />
       </Routes>
     </MemoryRouter>
   )
 
-  await userEvent.type(screen.getByLabelText(/full name/i), 'Asha Patel')
-  await userEvent.type(screen.getByLabelText(/phone number/i), '+91 98765 43210')
-  await userEvent.click(screen.getByRole('button', { name: 'Join queue' }))
+  fireEvent.change(screen.getByLabelText(/full name/i), { target: { value: 'Asha Patel' } })
+  fireEvent.change(screen.getByLabelText(/phone number/i), { target: { value: '+91 98765 43210' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Join queue' }))
 
-  expect(await screen.findByText('Waiting page')).toBeInTheDocument()
+  expect(await screen.findByText('Live status URL: /waiting?clinic=city-health-clinic&token=MQ-001')).toBeInTheDocument()
   expect(api.post).toHaveBeenCalledWith(
     '/clinics/city-health-clinic/queue',
     { name: 'Asha Patel', phone: '+91 98765 43210' }

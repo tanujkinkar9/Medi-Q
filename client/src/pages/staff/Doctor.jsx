@@ -49,7 +49,7 @@ function Doctor() {
                   <p className="text-sm text-gray-500">Estimated wait: ~{patient.estimatedWaitMinutes} min</p>
                 </div>
               )) : <p className="text-gray-500">No one is waiting.</p>}
-              <p className="text-xs text-gray-500 mt-3">Estimate uses 15 minutes per patient ahead and may vary.</p>
+              <p className="text-xs text-gray-500 mt-3">Estimate uses the clinic average consultation time and may vary.</p>
             </div>
           </section>
         )}
