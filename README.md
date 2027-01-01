@@ -18,13 +18,14 @@ Clinic owners can submit a setup request for platform review; a platform adminis
 - Clinic owner setup requests with explicit platform-admin approval
 - Clinic admin and staff invitation acceptance
 - Role-protected staff screens and API endpoints
-- Patient queue join using a clinic code
+- Patient queue join using an active-clinic dropdown (QR links preselect the clinic)
 - Public queue lookup using the clinic code, with optional personal token status and wait estimate
 - Public queue board and token status with no patient names or phone numbers
 - Staff queue view, walk-in entry, call-next, and status updates
 - Per-clinic daily token counters and clinic-local service dates
 - Five-second polling for public and staff queue views
-- Approximate wait estimates on staff dashboards and the public waiting room, using 15 minutes per patient ahead
+- Approximate wait estimates on staff dashboards and the public waiting room, including a server-calculated consultation countdown
+- Patient and staff walk-in phone numbers require exactly 10 digits starting with 6-9
 - Explicit migration script for the previous single-clinic data model
 
 ## Safety and production boundary
@@ -45,7 +46,7 @@ Before any real clinical use, this project still needs, at minimum:
 
 The public board shows sequential tokens, which may reveal approximate queue volume. It does not disclose patient names or contact details, but this design still needs review for each clinic. Patients do not have accounts in the current system: joining requires a name and phone number each visit, and a token is needed to look up personal status. Clinics are provisioned by a platform administrator; clinic owners cannot self-register.
 
-API protections currently include HTTP security headers, `no-store` responses for API data, exact-origin CORS checks, production HTTPS/secret validation, HS256-only signed sessions, and per-IP throttling (10 sign-in attempts, 10 invitation requests, 300 queue joins per 15 minutes, and five clinic setup requests per hour). The default rate-limit store is in-memory and is not shared across instances; it is not sufficient for a multi-instance deployment.
+API protections currently include HTTP security headers, `no-store` responses for API data, exact-origin CORS checks, production HTTPS/secret validation, HS256-only signed sessions, and per-IP throttling (10 sign-in attempts, 10 invitation requests, 60 public clinic-list requests and 300 queue joins per 15 minutes, and five clinic setup requests per hour). The default rate-limit store is in-memory and is not shared across instances; it is not sufficient for a multi-instance deployment.
 
 Password creation requires at least 15 characters and is limited to 72 UTF-8 bytes because the current bcrypt implementation does not safely support longer input. Do not treat this as a replacement for MFA.
 
@@ -188,6 +189,7 @@ The API exposes `/health/live` and `/health/ready` for deployment health checks.
 | PATCH | `/api/admin/staff/:id/active` | Clinic admin | Activate or deactivate a clinic doctor/receptionist |
 | DELETE | `/api/admin/staff/invitations/:id` | Clinic admin | Revoke an open staff invitation |
 | GET | `/api/clinics/:slug` | Public | Read public clinic name/code |
+| GET | `/api/clinics/public` | Public | List active clinic names and codes for the join form (rate-limited) |
 | POST | `/api/clinics/requests` | Public | Request clinic setup for platform review (does not grant access) |
 | POST | `/api/clinics/:slug/queue` | Public | Join a clinic queue |
 | GET | `/api/clinics/:slug/queue` | Public | Read public tokens/status only |
@@ -209,6 +211,6 @@ npm --prefix server run test:vitest
 npm --prefix client run test:e2e
 ```
 
-`npm run check` runs 22 server unit tests, 2 React Testing Library tests, client lint, and the client production build. `server run test:vitest` runs the mongodb-memory-server replica-set integration suite, including concurrent token generation and authorization boundaries. `client run test:e2e` runs the Chromium Playwright queue-flow test.
+`npm run check` runs 29 server tests, 7 React Testing Library tests, client lint, and the client production build. `server run test:vitest` runs the mongodb-memory-server replica-set integration suite, including concurrent token generation and authorization boundaries. `client run test:e2e` runs the Chromium Playwright queue-flow test.
 
 GitHub Actions also runs npm dependency audits. For security guidance, see the [OWASP Authentication Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html) and [OWASP REST Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/REST_Security_Cheat_Sheet.html). These are engineering references, not a legal compliance determination.

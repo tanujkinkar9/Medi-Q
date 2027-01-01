@@ -7,7 +7,9 @@ const {
     canTransitionStatus,
     canUpdateStatus,
     addEstimatedWait,
-    normalizePhone
+    normalizePhone,
+    isValidPhone,
+    getRemainingConsultationMinutes
 } = require('./queue')
 const { hasValidPasswordLength } = require('./password')
 
@@ -18,15 +20,25 @@ test('password policy permits long passphrases within bcrypt byte limits', () =>
     assert.equal(hasValidPasswordLength('🙂'.repeat(18)), true)
     assert.equal(hasValidPasswordLength('🙂'.repeat(19)), false)
 })
-test('estimated waits use the configured consultation time per patient ahead', () => {
+test('estimated waits count down from the current consultation start time', () => {
+    const now = new Date('2026-03-01T10:10:00.000Z')
     assert.deepEqual(addEstimatedWait([
-        { token: 'MQ-001', status: 'in-consultation' },
+        {
+            token: 'MQ-001',
+            status: 'in-consultation',
+            consultationStartedAt: new Date('2026-03-01T10:00:00.000Z')
+        },
         { token: 'MQ-002', status: 'waiting' },
         { token: 'MQ-003', status: 'waiting' }
-    ], 11), [
-        { token: 'MQ-001', status: 'in-consultation', estimatedWaitMinutes: 0 },
-        { token: 'MQ-002', status: 'waiting', estimatedWaitMinutes: 11 },
-        { token: 'MQ-003', status: 'waiting', estimatedWaitMinutes: 22 }
+    ], 11, now), [
+        {
+            token: 'MQ-001',
+            status: 'in-consultation',
+            estimatedWaitMinutes: 0,
+            consultationRemainingMinutes: 1
+        },
+        { token: 'MQ-002', status: 'waiting', estimatedWaitMinutes: 1 },
+        { token: 'MQ-003', status: 'waiting', estimatedWaitMinutes: 12 }
     ])
 })
 
@@ -47,10 +59,22 @@ test('clinic slugs normalize names to URL-safe lowercase', () => {
 })
 
 test('patient contact input is bounded and validated', () => {
-    assert.equal(isValidPatient('Asha Patel', '+91 98765 43210'), true)
+    assert.equal(isValidPatient('Asha Patel', '9876543210'), true)
     assert.equal(isValidPatient('A', '9876543210'), false)
-    assert.equal(isValidPatient('Asha Patel', '12345'), false)
-    assert.equal(isValidPatient('Asha Patel', '12345678901234567'), false)
+    assert.equal(isValidPhone('6876543210'), true)
+    assert.equal(isValidPhone('5876543210'), false)
+    assert.equal(isValidPhone('987654321'), false)
+    assert.equal(isValidPhone('98765432100'), false)
+    assert.equal(isValidPhone('98765 43210'), false)
+    assert.equal(isValidPhone('98765abc210'), false)
+})
+
+test('an overrun consultation keeps at least one minute remaining', () => {
+    assert.equal(getRemainingConsultationMinutes(
+        '2026-03-01T09:00:00.000Z',
+        11,
+        new Date('2026-03-01T10:00:00.000Z')
+    ), 1)
 })
 
 test('queue transitions allow normal progress and reject reopening completed tokens', () => {

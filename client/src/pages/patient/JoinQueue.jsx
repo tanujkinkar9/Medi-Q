@@ -1,27 +1,46 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import api from '../../api'
+import { isValidPhoneNumber } from '../../utils/validation'
 
 function JoinQueue() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const [mode, setMode] = useState(searchParams.get('mode') === 'view' ? 'view' : 'join')
   const [clinicSlug, setClinicSlug] = useState(searchParams.get('clinic') || '')
+  const [clinics, setClinics] = useState([])
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [token, setToken] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [loadingClinics, setLoadingClinics] = useState(true)
+
+  useEffect(() => {
+    let active = true
+    api.get('/clinics/public')
+      .then(({ data }) => {
+        if (active) setClinics(data.clinics)
+      })
+      .catch(() => {
+        if (active) setError('Unable to load active clinics. Please refresh and try again.')
+      })
+      .finally(() => {
+        if (active) setLoadingClinics(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   const handleViewQueue = (event) => {
     event.preventDefault()
     setError('')
-    const slug = clinicSlug.trim().toLowerCase()
-    if (!slug) {
-      setError('Enter the clinic code shared by the clinic.')
+    if (!clinicSlug) {
+      setError('Select a clinic to view its queue.')
       return
     }
-    const query = new URLSearchParams({ clinic: slug })
+    const query = new URLSearchParams({ clinic: clinicSlug })
     if (token.trim()) {
       query.set('token', token.trim().toUpperCase())
     }
@@ -31,10 +50,17 @@ function JoinQueue() {
   const handleJoinQueue = async (event) => {
     event.preventDefault()
     setError('')
+    if (!clinicSlug) {
+      setError('Select a clinic to join its queue.')
+      return
+    }
+    if (!isValidPhoneNumber(phone)) {
+      setError('Phone number must be exactly 10 digits and start with 6-9.')
+      return
+    }
     setSubmitting(true)
-    const slug = clinicSlug.trim().toLowerCase()
     try {
-      const { data } = await api.post(`/clinics/${encodeURIComponent(slug)}/queue`, { name, phone })
+      const { data } = await api.post(`/clinics/${encodeURIComponent(clinicSlug)}/queue`, { name, phone })
       navigate(`/waiting?clinic=${encodeURIComponent(data.clinic.slug)}&token=${encodeURIComponent(data.token)}`)
     } catch (requestError) {
       setError(requestError.response?.data?.message || 'Unable to join the queue. Please try again.')
@@ -59,14 +85,17 @@ function JoinQueue() {
           </div>
           {mode === 'join' ? (
             <>
-              <p className="text-gray-500 text-sm mb-6">Enter the clinic code and your details to get a queue token. No account is needed. Your name and phone are visible only to authorized clinic staff.</p>
+              <p className="text-gray-500 text-sm mb-6">Select your clinic and enter your details to get a queue token. No account is needed. Your name and phone are visible only to authorized clinic staff.</p>
           <form onSubmit={handleJoinQueue}>
-            <label htmlFor="clinic-code" className="block text-sm font-semibold text-gray-700 mb-2">Clinic code</label>
-            <input id="clinic-code" required maxLength={120} value={clinicSlug} onChange={(event) => setClinicSlug(event.target.value)} placeholder="for example, city-health-clinic" className="w-full px-4 py-3 rounded-lg mb-4" style={{ border: '1px solid #ede9fb', background: '#faf9ff' }} />
+            <label htmlFor="clinic-code" className="block text-sm font-semibold text-gray-700 mb-2">Clinic</label>
+            <select id="clinic-code" required value={clinicSlug} onChange={(event) => setClinicSlug(event.target.value)} disabled={loadingClinics || !clinics.length} className="w-full px-4 py-3 rounded-lg mb-4" style={{ border: '1px solid #ede9fb', background: '#faf9ff' }}>
+              <option value="">{loadingClinics ? 'Loading clinics…' : 'Select a clinic'}</option>
+              {clinics.map((clinic) => <option key={clinic.slug} value={clinic.slug}>{clinic.name}</option>)}
+            </select>
             <label htmlFor="patient-name" className="block text-sm font-semibold text-gray-700 mb-2">Full name</label>
             <input id="patient-name" required minLength={2} maxLength={120} value={name} onChange={(event) => setName(event.target.value)} className="w-full px-4 py-3 rounded-lg mb-4" style={{ border: '1px solid #ede9fb', background: '#faf9ff' }} />
             <label htmlFor="patient-phone" className="block text-sm font-semibold text-gray-700 mb-2">Phone number</label>
-            <input id="patient-phone" type="tel" required maxLength={30} value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="+91 98765 43210" className="w-full px-4 py-3 rounded-lg mb-5" style={{ border: '1px solid #ede9fb', background: '#faf9ff' }} />
+            <input id="patient-phone" type="tel" inputMode="numeric" autoComplete="tel" required value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="9876543210" className="w-full px-4 py-3 rounded-lg mb-5" style={{ border: '1px solid #ede9fb', background: '#faf9ff' }} />
             {error && <p role="alert" className="text-sm text-red-700 mb-4">{error}</p>}
             <button type="submit" disabled={submitting} className="w-full py-3 rounded-lg text-white font-semibold disabled:opacity-60" style={{ background: 'linear-gradient(135deg,#7c3aed,#a78bfa)' }}>
               {submitting ? 'Joining…' : 'Join queue'}
@@ -75,10 +104,13 @@ function JoinQueue() {
             </>
           ) : (
             <>
-              <p className="text-gray-500 text-sm mb-6">Use the clinic code to view the public live queue. Add your token to see your personal status and estimated wait.</p>
+              <p className="text-gray-500 text-sm mb-6">Select a clinic to view its public live queue. Add your token to see your personal status and estimated wait.</p>
               <form onSubmit={handleViewQueue}>
-                <label htmlFor="view-clinic-code" className="block text-sm font-semibold text-gray-700 mb-2">Clinic code</label>
-                <input id="view-clinic-code" required maxLength={120} value={clinicSlug} onChange={(event) => setClinicSlug(event.target.value)} placeholder="for example, city-health-clinic" className="w-full px-4 py-3 rounded-lg mb-4" style={{ border: '1px solid #ede9fb', background: '#faf9ff' }} />
+                <label htmlFor="view-clinic-code" className="block text-sm font-semibold text-gray-700 mb-2">Clinic</label>
+                <select id="view-clinic-code" required value={clinicSlug} onChange={(event) => setClinicSlug(event.target.value)} disabled={loadingClinics || !clinics.length} className="w-full px-4 py-3 rounded-lg mb-4" style={{ border: '1px solid #ede9fb', background: '#faf9ff' }}>
+                  <option value="">{loadingClinics ? 'Loading clinics…' : 'Select a clinic'}</option>
+                  {clinics.map((clinic) => <option key={clinic.slug} value={clinic.slug}>{clinic.name}</option>)}
+                </select>
                 <label htmlFor="patient-token" className="block text-sm font-semibold text-gray-700 mb-2">Your token <span className="font-normal text-gray-500">(optional)</span></label>
                 <input id="patient-token" maxLength={32} value={token} onChange={(event) => setToken(event.target.value)} placeholder="for example, MQ-012" className="w-full px-4 py-3 rounded-lg mb-5" style={{ border: '1px solid #ede9fb', background: '#faf9ff' }} />
                 {error && <p role="alert" className="text-sm text-red-700 mb-4">{error}</p>}

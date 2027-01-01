@@ -2,12 +2,46 @@ const QueueCounter = require('../models/QueueCounter')
 
 const DEFAULT_AVERAGE_CONSULTATION_MINUTES = 15
 
-const addEstimatedWait = (queue, averageConsultationMinutes = DEFAULT_AVERAGE_CONSULTATION_MINUTES) => queue.map((entry, index) => ({
-    ...(typeof entry.toObject === 'function' ? entry.toObject() : entry),
-    estimatedWaitMinutes: entry.status === 'in-consultation'
-        ? 0
-        : index * averageConsultationMinutes
-}))
+const getRemainingConsultationMinutes = (
+    startedAt,
+    averageConsultationMinutes = DEFAULT_AVERAGE_CONSULTATION_MINUTES,
+    now = new Date()
+) => {
+    const startTime = startedAt ? new Date(startedAt).getTime() : Number.NaN
+    const elapsedMinutes = Number.isFinite(startTime)
+        ? Math.max(0, (now.getTime() - startTime) / 60000)
+        : 0
+    return Math.max(1, Math.ceil(averageConsultationMinutes - elapsedMinutes))
+}
+
+const addEstimatedWait = (
+    queue,
+    averageConsultationMinutes = DEFAULT_AVERAGE_CONSULTATION_MINUTES,
+    now = new Date()
+) => {
+    let waitBeforeNextPatient = 0
+    return queue.map((entry) => {
+        const plainEntry = typeof entry.toObject === 'function' ? entry.toObject() : entry
+        const { consultationStartedAt, ...publicEntry } = plainEntry
+        if (entry.status === 'in-consultation') {
+            const consultationRemainingMinutes = getRemainingConsultationMinutes(
+                consultationStartedAt,
+                averageConsultationMinutes,
+                now
+            )
+            waitBeforeNextPatient += consultationRemainingMinutes
+            return {
+                ...publicEntry,
+                estimatedWaitMinutes: 0,
+                consultationRemainingMinutes
+            }
+        }
+
+        const estimatedWaitMinutes = waitBeforeNextPatient
+        waitBeforeNextPatient += averageConsultationMinutes
+        return { ...publicEntry, estimatedWaitMinutes }
+    })
+}
 
 const getServiceDate = (timezone, date = new Date()) => {
     const parts = new Intl.DateTimeFormat('en-CA', {
@@ -56,10 +90,10 @@ const isValidPatient = (name, phone) =>
     typeof name === 'string' &&
     name.trim().length >= 2 &&
     name.trim().length <= 120 &&
-    typeof phone === 'string' &&
-    /^[+]?[\d\s().-]{7,30}$/.test(phone.trim()) &&
-    phone.replace(/\D/g, '').length >= 7 &&
-    phone.replace(/\D/g, '').length <= 15
+    isValidPhone(phone)
+
+const isValidPhone = (phone) =>
+    typeof phone === 'string' && /^[6-9]\d{9}$/.test(phone)
 
 const normalizePhone = (phone) => phone.replace(/\D/g, '')
 
@@ -83,8 +117,10 @@ module.exports = {
     getServiceDate,
     getNextToken,
     slugify,
+    isValidPhone,
     isValidPatient,
     normalizePhone,
+    getRemainingConsultationMinutes,
     canTransitionStatus,
     canUpdateStatus
 }

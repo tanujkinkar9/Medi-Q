@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import Sidebar from '../../components/Sidebar'
 import { useStaffQueue } from '../../hooks/useStaffQueue'
+import { isValidPhoneNumber } from '../../utils/validation'
 
 function Receptionist() {
   const { queue, loading, error, actionError, updateStatus, addWalkIn } = useStaffQueue()
@@ -14,6 +15,10 @@ function Receptionist() {
     event.preventDefault()
     setFormError('')
     setSuccess('')
+    if (!isValidPhoneNumber(phone)) {
+      setFormError('Phone number must be exactly 10 digits and start with 6-9.')
+      return
+    }
     setSubmitting(true)
     try {
       let entry
@@ -79,7 +84,11 @@ function Receptionist() {
                           <p className="font-medium">{patient.name}</p>
                           <p className="text-sm text-gray-500">{patient.phone}</p>
                         </td>
-                        <td className="px-5 py-4 capitalize">{patient.status}</td>
+                        <td className="px-5 py-4 capitalize">
+                          {patient.status === 'in-consultation'
+                            ? `In consultation · ~${patient.consultationRemainingMinutes} min remaining`
+                            : patient.status}
+                        </td>
                         <td className="px-5 py-4 text-sm text-gray-600">
                           {patient.status === 'in-consultation' ? 'In consultation' : `~${patient.estimatedWaitMinutes} min`}
                         </td>
@@ -112,7 +121,7 @@ function Receptionist() {
             <label htmlFor="patient-name" className="block text-sm font-medium mb-1">Full name</label>
             <input id="patient-name" required minLength={2} maxLength={120} value={name} onChange={(event) => setName(event.target.value)} className="w-full p-3 rounded-lg mb-4 border border-purple-100" />
             <label htmlFor="patient-phone" className="block text-sm font-medium mb-1">Phone number</label>
-            <input id="patient-phone" type="tel" required maxLength={30} value={phone} onChange={(event) => setPhone(event.target.value)} className="w-full p-3 rounded-lg mb-4 border border-purple-100" />
+            <input id="patient-phone" type="tel" inputMode="numeric" autoComplete="tel" required value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="9876543210" className="w-full p-3 rounded-lg mb-4 border border-purple-100" />
             {formError && <p role="alert" className="text-sm text-red-700 mb-3">{formError}</p>}
             {success && <p role="status" className="text-sm text-green-700 mb-3">{success}</p>}
             <button type="submit" disabled={submitting} className="w-full p-3 rounded-lg text-white font-semibold disabled:opacity-60" style={{ background: '#7c3aed' }}>

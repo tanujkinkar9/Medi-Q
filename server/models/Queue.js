@@ -37,6 +37,9 @@ const queueSchema = new mongoose.Schema({
         type: String,
         enum: ['waiting', 'in-consultation', 'done', 'skipped', 'cancelled'],
         default: 'waiting'
+    },
+    consultationStartedAt: {
+        type: Date
     }
     
 },{ timestamps: true })
