@@ -6,11 +6,17 @@ export function useStaffQueue() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [actionError, setActionError] = useState('')
+  const [doctorBreakUntil, setDoctorBreakUntil] = useState(null)
+  const [clinicBreakUntil, setClinicBreakUntil] = useState(null)
+  const [doctorHasConsultation, setDoctorHasConsultation] = useState(false)
 
   const refresh = useCallback(async () => {
     try {
       const { data } = await api.get('/queue/staff')
-      setQueue(data)
+      setQueue(data.queue)
+      setDoctorBreakUntil(data.doctorBreakUntil)
+      setClinicBreakUntil(data.clinicBreakUntil)
+      setDoctorHasConsultation(data.doctorHasConsultation)
       setError('')
     } catch (requestError) {
       setError(requestError.response?.data?.message || 'Unable to load the clinic queue.')
@@ -47,7 +53,30 @@ export function useStaffQueue() {
       }
       await refresh()
     } catch (requestError) {
+      await refresh()
       setActionError(requestError.response?.data?.message || 'Unable to call the next patient.')
+      return false
+    }
+  }
+
+  const startBreak = async (durationMinutes) => {
+    setActionError('')
+    try {
+      await api.post('/queue/break', { durationMinutes })
+      await refresh()
+    } catch (requestError) {
+      setActionError(requestError.response?.data?.message || 'Unable to start your break.')
+      return false
+    }
+  }
+
+  const endBreak = async () => {
+    setActionError('')
+    try {
+      await api.delete('/queue/break')
+      await refresh()
+    } catch (requestError) {
+      setActionError(requestError.response?.data?.message || 'Unable to end your break.')
       return false
     }
   }
@@ -58,5 +87,19 @@ export function useStaffQueue() {
     return data.queueEntry
   }
 
-  return { queue, loading, error, actionError, refresh, updateStatus, callNext, addWalkIn }
+  return {
+    queue,
+    loading,
+    error,
+    actionError,
+    doctorBreakUntil,
+    clinicBreakUntil,
+    doctorHasConsultation,
+    refresh,
+    updateStatus,
+    callNext,
+    startBreak,
+    endBreak,
+    addWalkIn
+  }
 }

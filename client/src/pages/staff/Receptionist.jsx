@@ -4,7 +4,12 @@ import { useStaffQueue } from '../../hooks/useStaffQueue'
 import { isValidPhoneNumber } from '../../utils/validation'
 
 function Receptionist() {
-  const { queue, loading, error, actionError, updateStatus, addWalkIn } = useStaffQueue()
+  const { queue, loading, error, actionError, clinicBreakUntil, updateStatus, addWalkIn } = useStaffQueue()
+  const breakTime = clinicBreakUntil && new Date(clinicBreakUntil).toLocaleTimeString([], {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true
+  })
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [formError, setFormError] = useState('')
@@ -58,6 +63,11 @@ function Receptionist() {
         </header>
         {error && <p role="alert" className="mb-4 p-3 rounded-lg bg-red-50 text-red-700">{error}</p>}
         {actionError && <p role="alert" className="mb-4 p-3 rounded-lg bg-red-50 text-red-700">{actionError}</p>}
+        {clinicBreakUntil && (
+          <p className="mb-4 rounded-lg bg-amber-50 p-3 text-amber-900">
+            Doctor is on a break until {breakTime}
+          </p>
+        )}
         <div className="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
           <section className="bg-white rounded-2xl overflow-hidden shadow-sm" style={{ border: '1px solid #ede9fb' }}>
             <div className="p-5 flex justify-between">

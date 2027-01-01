@@ -19,7 +19,7 @@ const requireAuth = async (req, res, next) => {
     }
 
     try {
-        const user = await User.findById(decoded.id).select('name email role clinicId active')
+        const user = await User.findById(decoded.id).select('name email role clinicId active breakUntil')
         if (!user || !user.active || user.role !== decoded.role) {
             return res.status(401).json({ message: 'Session is no longer valid' })
         }
@@ -41,6 +41,7 @@ const requireAuth = async (req, res, next) => {
             email: user.email,
             role: user.role,
             clinicId: user.clinicId?.toString() || null,
+            breakUntil: user.breakUntil || null,
             clinic: clinic ? {
                 id: clinic._id.toString(),
                 name: clinic.name,

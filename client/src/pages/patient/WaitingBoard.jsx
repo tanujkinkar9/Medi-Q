@@ -9,6 +9,7 @@ function WaitingBoard() {
   const [clinic, setClinic] = useState(null)
   const [queue, setQueue] = useState([])
   const [myStatus, setMyStatus] = useState(null)
+  const [clinicBreakUntil, setClinicBreakUntil] = useState(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(Boolean(clinicSlug))
 
@@ -23,6 +24,7 @@ function WaitingBoard() {
       if (active) {
         setClinic(clinicResponse.data)
         setQueue(queueResponse.data.queue)
+        setClinicBreakUntil(queueResponse.data.clinicBreakUntil)
         setError('')
       }
       if (token) {
@@ -55,6 +57,12 @@ function WaitingBoard() {
 
   const activeToken = queue.find((entry) => entry.status === 'in-consultation')?.token
   const visibleError = clinicSlug ? error : 'Open this page using the link provided by your clinic.'
+  const displayedBreakUntil = clinicBreakUntil || myStatus?.clinicBreakUntil
+  const breakTime = displayedBreakUntil && new Date(displayedBreakUntil).toLocaleTimeString([], {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true
+  })
 
   return (
     <main className="min-h-screen px-5 py-8" style={{ background: '#faf9ff' }}>
@@ -65,6 +73,11 @@ function WaitingBoard() {
           <p className="text-gray-500 mt-1">Queue status refreshes automatically every five seconds.</p>
         </header>
         {visibleError && <p role="alert" className="p-4 mb-5 rounded-xl bg-red-50 text-red-700">{visibleError}</p>}
+        {displayedBreakUntil && (
+          <p className="mb-5 rounded-xl bg-amber-50 p-4 text-amber-900">
+            Doctor is on a break until {breakTime}
+          </p>
+        )}
         {myStatus && (
           <section className="rounded-2xl p-6 mb-5 text-white" style={{ background: 'linear-gradient(135deg,#7c3aed,#6d28d9)' }}>
             <p className="text-sm opacity-80">Your token</p>
@@ -74,6 +87,9 @@ function WaitingBoard() {
               <>
                 <p className="mt-1">People ahead: {myStatus.peopleAhead}</p>
                 <p className="mt-1">Estimated wait: ~{myStatus.estimatedWaitMinutes} min</p>
+                {myStatus.estimatedWaitMinutes <= 1 && !displayedBreakUntil && (
+                  <p className="mt-1 font-semibold">Your turn can be any time now.</p>
+                )}
               </>
             )}
             {myStatus.status === 'in-consultation' && <p className="mt-1">Your consultation is in progress.</p>}

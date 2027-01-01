@@ -14,18 +14,37 @@ const getRemainingConsultationMinutes = (
     return Math.max(1, Math.ceil(averageConsultationMinutes - elapsedMinutes))
 }
 
+const getBreakEndTime = (durationMinutes, now = new Date()) =>
+    new Date(now.getTime() + durationMinutes * 60000)
+
+const getClinicBreakUntil = (doctors, now = new Date()) => {
+    if (!doctors.length) return null
+    const activeBreaks = doctors.map((doctor) => {
+        const breakUntil = doctor.breakUntil ? new Date(doctor.breakUntil) : null
+        return breakUntil && breakUntil > now ? breakUntil : null
+    })
+    if (activeBreaks.some((breakUntil) => !breakUntil)) return null
+    return new Date(Math.min(...activeBreaks.map((breakUntil) => breakUntil.getTime())))
+}
+
 const addEstimatedWait = (
     queue,
     averageConsultationMinutes = DEFAULT_AVERAGE_CONSULTATION_MINUTES,
-    now = new Date()
+    now = new Date(),
+    clinicBreakUntil = null
 ) => {
-    let waitBeforeNextPatient = 0
+    let waitBeforeNextPatient = clinicBreakUntil && clinicBreakUntil > now
+        ? Math.ceil((clinicBreakUntil.getTime() - now.getTime()) / 60000)
+        : 0
     return queue.map((entry) => {
         const plainEntry = typeof entry.toObject === 'function' ? entry.toObject() : entry
-        const { consultationStartedAt, ...publicEntry } = plainEntry
+        const publicEntry = { ...plainEntry }
+        delete publicEntry.consultationStartedAt
+        delete publicEntry.consultationDoctorId
+        delete publicEntry.createdAt
         if (entry.status === 'in-consultation') {
             const consultationRemainingMinutes = getRemainingConsultationMinutes(
-                consultationStartedAt,
+                plainEntry.consultationStartedAt,
                 averageConsultationMinutes,
                 now
             )
@@ -114,6 +133,8 @@ const canUpdateStatus = (role, current, next) => {
 module.exports = {
     DEFAULT_AVERAGE_CONSULTATION_MINUTES,
     addEstimatedWait,
+    getBreakEndTime,
+    getClinicBreakUntil,
     getServiceDate,
     getNextToken,
     slugify,

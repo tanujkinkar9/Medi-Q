@@ -22,9 +22,12 @@ Clinic owners can submit a setup request for platform review; a platform adminis
 - Public queue lookup using the clinic code, with optional personal token status and wait estimate
 - Public queue board and token status with no patient names or phone numbers
 - Staff queue view, walk-in entry, call-next, and status updates
+- Doctor breaks from 1-180 minutes with early ending; calling next clears that doctor's break
 - Per-clinic daily token counters and clinic-local service dates
 - Five-second polling for public and staff queue views
 - Approximate wait estimates on staff dashboards and the public waiting room, including a server-calculated consultation countdown
+- A break adds wait time only while all active clinic doctors are on break; when all are away, estimates use the earliest doctor's return time
+- The queue still permits one active consultation per clinic; break eligibility and ownership are tracked per doctor
 - Patient and staff walk-in phone numbers require exactly 10 digits starting with 6-9
 - Explicit migration script for the previous single-clinic data model
 
@@ -195,8 +198,9 @@ The API exposes `/health/live` and `/health/ready` for deployment health checks.
 | GET | `/api/clinics/:slug/queue` | Public | Read public tokens/status only |
 | GET | `/api/clinics/:slug/queue/:token` | Public | Read a token’s status and people ahead |
 | GET | `/api/queue/staff` | Clinic staff | Read current clinic patient details |
+| GET / POST / DELETE | `/api/queue/break` | Doctor | Read, start, or end the authenticated doctor's break |
 | POST | `/api/queue/walk-in` | Clinic staff | Add a walk-in patient |
-| POST | `/api/queue/next` | Doctor | Atomically call the next waiting patient |
+| POST | `/api/queue/next` | Doctor | Atomically call the next waiting patient and end that doctor's break |
 | PATCH | `/api/queue/:id/status` | Clinic staff | Doctors manage consultation status; reception can cancel a waiting token |
 | GET / POST | `/api/auth/invitations/:token` and `/accept` | Public token | Verify and accept one-time invitation |
 | GET | `/health/live` and `/health/ready` | Public | Liveness and database readiness checks |
@@ -211,6 +215,6 @@ npm --prefix server run test:vitest
 npm --prefix client run test:e2e
 ```
 
-`npm run check` runs 29 server tests, 7 React Testing Library tests, client lint, and the client production build. `server run test:vitest` runs the mongodb-memory-server replica-set integration suite, including concurrent token generation and authorization boundaries. `client run test:e2e` runs the Chromium Playwright queue-flow test.
+`npm run check` runs 34 server tests, 9 React Testing Library tests, client lint, and the client production build. `server run test:vitest` runs the mongodb-memory-server replica-set integration suite, including concurrent token generation and authorization boundaries. `client run test:e2e` runs the Chromium Playwright queue-flow tests.
 
 GitHub Actions also runs npm dependency audits. For security guidance, see the [OWASP Authentication Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html) and [OWASP REST Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/REST_Security_Cheat_Sheet.html). These are engineering references, not a legal compliance determination.

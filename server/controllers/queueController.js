@@ -1,6 +1,7 @@
 const mongoose = require('mongoose')
 const Clinic = require('../models/Clinic')
 const Queue = require('../models/Queue')
+const User = require('../models/User')
 const {
     addEstimatedWait,
     getServiceDate,
@@ -9,13 +10,36 @@ const {
     isValidPhone,
     normalizePhone,
     canUpdateStatus,
-    getRemainingConsultationMinutes
+    getRemainingConsultationMinutes,
+    getBreakEndTime,
+    getClinicBreakUntil
 } = require('../utils/queue')
 
-const publicQueueFields = 'token status consultationStartedAt -_id'
+const publicQueueFields = 'token status consultationStartedAt consultationDoctorId createdAt -_id'
 const activeStatuses = ['waiting', 'in-consultation']
 const duplicatePhoneMessage = 'An active queue entry already exists for this phone number today.'
 const invalidPhoneMessage = 'Phone number must be exactly 10 digits and start with 6-9.'
+
+const getClinicBreakStatus = async (clinicId, now = new Date()) => {
+    const doctors = await User.find({
+        clinicId,
+        role: 'doctor',
+        active: true
+    }).select('breakUntil').lean()
+    return getClinicBreakUntil(doctors, now)
+}
+
+const getCurrentQueue = async (clinic, serviceDate) => {
+    const queueQuery = Queue.find({
+        clinicId: clinic._id,
+        serviceDate,
+        status: { $in: ['waiting', 'in-consultation'] }
+    }).select(publicQueueFields)
+    const sortedQueue = queueQuery.sort({ createdAt: 1 })
+    return typeof sortedQueue?.lean === 'function'
+        ? sortedQueue.lean()
+        : sortedQueue
+}
 
 const findActiveClinic = (slug) => {
     const query = Clinic.findOne({ slug, status: 'active' })
@@ -110,19 +134,21 @@ const getQueue = async (req, res, next) => {
         }
 
         const serviceDate = getServiceDate(clinic.timezone)
-        const queueQuery = Queue.find({
-            clinicId: clinic._id,
-            serviceDate,
-            status: { $in: ['waiting', 'in-consultation'] }
-        })
-            .select(publicQueueFields)
-        const sortedQueue = queueQuery.sort({ createdAt: 1 })
-        const queue = typeof sortedQueue?.lean === 'function'
-            ? await sortedQueue.lean()
-            : await sortedQueue
+        const now = new Date()
+        const [rawQueue, clinicBreakUntil] = await Promise.all([
+            getCurrentQueue(clinic, serviceDate),
+            getClinicBreakStatus(clinic._id, now)
+        ])
+        const queue = addEstimatedWait(
+            rawQueue,
+            clinic.averageConsultationMinutes,
+            now,
+            clinicBreakUntil
+        )
 
         return res.status(200).json({
-            queue: addEstimatedWait(queue, clinic.averageConsultationMinutes),
+            queue,
+            clinicBreakUntil,
             clinic: {
                 name: clinic.name,
                 slug: clinic.slug,
@@ -149,56 +175,38 @@ const getPatientQueueStatus = async (req, res, next) => {
         }
 
         const serviceDate = getServiceDate(clinic.timezone)
-        const entry = await Queue.findOne({
-            clinicId: clinic._id,
-            serviceDate,
-            token
-        }).select('token status createdAt consultationStartedAt -_id').lean()
+        const now = new Date()
+        const [rawQueue, clinicBreakUntil] = await Promise.all([
+            getCurrentQueue(clinic, serviceDate),
+            getClinicBreakStatus(clinic._id, now)
+        ])
+        const queue = addEstimatedWait(
+            rawQueue,
+            clinic.averageConsultationMinutes,
+            now,
+            clinicBreakUntil
+        )
+        const entryIndex = queue.findIndex((queueEntry) => queueEntry.token === token)
+        const entry = queue[entryIndex]
 
         if (!entry) {
             return res.status(404).json({ message: 'Token not found for this clinic today' })
         }
 
-        let peopleAhead = 0
-        let estimatedWaitMinutes = 0
-        if (entry.status === 'waiting') {
-            peopleAhead = await Queue.countDocuments({
-                clinicId: clinic._id,
-                serviceDate,
-                status: 'waiting',
-                createdAt: { $lt: entry.createdAt }
-            })
-            const consultationsAhead = await Queue.countDocuments({
-                clinicId: clinic._id,
-                serviceDate,
-                status: 'in-consultation',
-                createdAt: { $lt: entry.createdAt }
-            })
-            let consultationWait = 0
-            if (consultationsAhead > 0) {
-                const consultation = await Queue.findOne({
-                    clinicId: clinic._id,
-                    serviceDate,
-                    status: 'in-consultation',
-                    createdAt: { $lt: entry.createdAt }
-                }).select('consultationStartedAt -_id').lean()
-                consultationWait = getRemainingConsultationMinutes(
-                    consultation?.consultationStartedAt,
-                    clinic.averageConsultationMinutes
-                )
-            }
-            estimatedWaitMinutes = peopleAhead * clinic.averageConsultationMinutes +
-                consultationWait
-        }
+        const peopleAhead = entry.status === 'waiting'
+            ? queue.slice(0, entryIndex).filter((queueEntry) => queueEntry.status === 'waiting').length
+            : 0
         return res.status(200).json({
             token: entry.token,
             status: entry.status,
             peopleAhead,
-            estimatedWaitMinutes,
+            estimatedWaitMinutes: entry.estimatedWaitMinutes,
+            clinicBreakUntil,
             ...(entry.status === 'in-consultation' ? {
                 consultationRemainingMinutes: getRemainingConsultationMinutes(
-                    entry.consultationStartedAt,
-                    clinic.averageConsultationMinutes
+                    rawQueue[entryIndex].consultationStartedAt,
+                    clinic.averageConsultationMinutes,
+                    now
                 )
             } : {}),
             averageConsultationMinutes: clinic.averageConsultationMinutes
@@ -221,14 +229,26 @@ const getStaffQueue = async (req, res, next) => {
             status: { $in: ['waiting', 'in-consultation'] }
         })
         const sortedQueue = staffQueueQuery.sort({ createdAt: 1 })
-        const queue = typeof sortedQueue?.lean === 'function'
+        const rawQueue = typeof sortedQueue?.lean === 'function'
             ? await sortedQueue.lean()
             : await sortedQueue
-
-        return res.status(200).json(addEstimatedWait(
-            queue,
-            req.user.clinic.averageConsultationMinutes
-        ))
+        const now = new Date()
+        const clinicBreakUntil = await getClinicBreakStatus(req.user.clinicId, now)
+        return res.status(200).json({
+            queue: addEstimatedWait(
+                rawQueue,
+                req.user.clinic.averageConsultationMinutes,
+                now,
+                clinicBreakUntil
+            ),
+            doctorBreakUntil: req.user.breakUntil > now ? req.user.breakUntil : null,
+            clinicBreakUntil,
+            doctorHasConsultation: rawQueue.some((entry) =>
+                entry.status === 'in-consultation' &&
+                (!entry.consultationDoctorId ||
+                    entry.consultationDoctorId.toString() === req.user.id)
+            )
+        })
     } catch (error) {
         return next(error)
     }
@@ -297,38 +317,127 @@ const callNext = async (req, res, next) => {
         }
 
         const serviceDate = getServiceDate(req.user.clinic.timezone)
-        const existing = await Queue.exists({
-            clinicId: req.user.clinicId,
-            serviceDate,
-            status: 'in-consultation'
-        })
-        if (existing) {
-            return res.status(409).json({ message: 'A patient is already in consultation' })
-        }
-
-        const queueEntry = await Queue.findOneAndUpdate(
-            {
-                clinicId: req.user.clinicId,
-                serviceDate,
-                status: 'waiting'
-            },
-            {
-                $set: {
-                    status: 'in-consultation',
-                    consultationStartedAt: new Date()
+        const session = await mongoose.startSession()
+        let result
+        try {
+            await session.withTransaction(async () => {
+                await User.updateOne(
+                    { _id: req.user.id, clinicId: req.user.clinicId },
+                    { $set: { breakUntil: null } },
+                    { session }
+                )
+                const existing = await Queue.exists({
+                    clinicId: req.user.clinicId,
+                    serviceDate,
+                    status: 'in-consultation'
+                }).session(session)
+                if (existing) {
+                    result = { status: 409, message: 'A patient is already in consultation' }
+                    return
                 }
-            },
-            { returnDocument: 'after', sort: { createdAt: 1 }, runValidators: true }
-        )
-        if (!queueEntry) {
-            return res.status(404).json({ message: 'There are no patients waiting' })
-        }
 
-        return res.status(200).json({ queueEntry })
+                const queueEntry = await Queue.findOneAndUpdate(
+                    {
+                        clinicId: req.user.clinicId,
+                        serviceDate,
+                        status: 'waiting'
+                    },
+                    {
+                        $set: {
+                            status: 'in-consultation',
+                            consultationStartedAt: new Date(),
+                            consultationDoctorId: req.user.id
+                        }
+                    },
+                    {
+                        returnDocument: 'after',
+                        sort: { createdAt: 1 },
+                        runValidators: true,
+                        session
+                    }
+                )
+                result = queueEntry
+                    ? { status: 200, queueEntry }
+                    : { status: 404, message: 'There are no patients waiting' }
+            })
+        } finally {
+            await session.endSession()
+        }
+        if (result.status !== 200) {
+            return res.status(result.status).json({ message: result.message })
+        }
+        return res.status(200).json({ queueEntry: result.queueEntry })
     } catch (error) {
         if (error.code === 11000) {
             return res.status(409).json({ message: 'A patient is already in consultation' })
         }
+        return next(error)
+    }
+}
+
+const getDoctorBreak = async (req, res, next) => {
+    try {
+        const doctor = await User.findById(req.user.id).select('breakUntil').lean()
+        const breakUntil = doctor?.breakUntil > new Date() ? doctor.breakUntil : null
+        return res.status(200).json({ breakUntil })
+    } catch (error) {
+        return next(error)
+    }
+}
+
+const startDoctorBreak = async (req, res, next) => {
+    const durationMinutes = req.body?.durationMinutes
+    if (!Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 180) {
+        return res.status(400).json({ message: 'Break duration must be a whole number from 1 to 180 minutes.' })
+    }
+    try {
+        const now = new Date()
+        const breakUntil = getBreakEndTime(durationMinutes, now)
+        const serviceDate = getServiceDate(req.user.clinic.timezone, now)
+        const session = await mongoose.startSession()
+        let hasConsultation = false
+        try {
+            await session.withTransaction(async () => {
+                hasConsultation = Boolean(await Queue.findOne({
+                    clinicId: req.user.clinicId,
+                    serviceDate,
+                    status: 'in-consultation',
+                    consultationDoctorId: { $in: [req.user.id, null] }
+                }).session(session))
+                if (hasConsultation) return
+                await User.updateOne(
+                    {
+                        _id: req.user.id,
+                        clinicId: req.user.clinicId,
+                        role: 'doctor',
+                        active: true
+                    },
+                    { $set: { breakUntil } },
+                    { session }
+                )
+            })
+        } finally {
+            await session.endSession()
+        }
+        if (hasConsultation) {
+            return res.status(409).json({
+                message: 'Finish your current consultation before starting a break.'
+            })
+        }
+        return res.status(200).json({ breakUntil })
+    } catch (error) {
+        return next(error)
+    }
+}
+
+const endDoctorBreak = async (req, res, next) => {
+    try {
+        await User.updateOne(
+            { _id: req.user.id, clinicId: req.user.clinicId, role: 'doctor' },
+            { $set: { breakUntil: null } }
+        )
+        return res.status(200).json({ breakUntil: null })
+    } catch (error) {
         return next(error)
     }
 }
@@ -354,13 +463,34 @@ const updateStatus = async (req, res, next) => {
             })
         }
 
-        entry.status = nextStatus
-        entry.consultationStartedAt = nextStatus === 'in-consultation'
-            ? new Date()
-            : null
-        await entry.save()
+        if (nextStatus === 'in-consultation') {
+            const session = await mongoose.startSession()
+            try {
+                await session.withTransaction(async () => {
+                    await User.updateOne(
+                        { _id: req.user.id, clinicId: req.user.clinicId },
+                        { $set: { breakUntil: null } },
+                        { session }
+                    )
+                    entry.status = nextStatus
+                    entry.consultationStartedAt = new Date()
+                    entry.consultationDoctorId = req.user.id
+                    await entry.save({ session })
+                })
+            } finally {
+                await session.endSession()
+            }
+        } else {
+            entry.status = nextStatus
+            entry.consultationStartedAt = null
+            entry.consultationDoctorId = null
+            await entry.save()
+        }
         return res.status(200).json({ queueEntry: entry })
     } catch (error) {
+        if (error.code === 11000) {
+            return res.status(409).json({ message: 'A patient is already in consultation' })
+        }
         if (error.name === 'CastError') {
             return res.status(400).json({ message: 'Invalid queue entry id' })
         }
@@ -375,5 +505,8 @@ module.exports = {
     getStaffQueue,
     addWalkIn,
     callNext,
+    getDoctorBreak,
+    startDoctorBreak,
+    endDoctorBreak,
     updateStatus
 }
