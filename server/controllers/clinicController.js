@@ -83,4 +83,12 @@ const getPublicClinic = async (req, res) => {
     return res.status(200).json(clinic)
 }
 
-module.exports = { createClinic, listClinics, getPublicClinic }
+const listPublicClinics = async (req, res) => {
+    const clinics = await Clinic.find({ status: 'active' })
+        .select('name slug -_id')
+        .sort({ name: 1 })
+        .lean()
+    return res.status(200).json({ clinics })
+}
+
+module.exports = { createClinic, listClinics, getPublicClinic, listPublicClinics }

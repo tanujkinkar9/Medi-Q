@@ -30,6 +30,7 @@ function Doctor() {
                   <p className="text-5xl font-bold" style={{ color: '#7c3aed' }}>{currentPatient.token}</p>
                   <p className="text-2xl font-semibold mt-3">{currentPatient.name}</p>
                   <p className="text-gray-500 mt-1">{currentPatient.phone}</p>
+                  <p className="text-gray-500 mt-1">Estimated time remaining: ~{currentPatient.consultationRemainingMinutes} min</p>
                   <button
                     onClick={() => updateStatus(currentPatient._id, 'done')}
                     className="mt-6 px-5 py-3 rounded-xl text-white font-semibold"

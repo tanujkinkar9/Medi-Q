@@ -1,6 +1,15 @@
 import { test, expect } from '@playwright/test'
 
 test('patient joins a clinic queue and sees a token on the public board', async ({ page }) => {
+  await page.route('**/api/clinics/public', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        clinics: [{ name: 'City Health Clinic', slug: 'city-health-clinic' }]
+      })
+    })
+  })
   await page.route('**/api/clinics/city-health-clinic/queue', async (route) => {
     if (route.request().method() === 'POST') {
       await route.fulfill({
@@ -49,8 +58,9 @@ test('patient joins a clinic queue and sees a token on the public board', async 
   })
 
   await page.goto('/join?clinic=city-health-clinic')
+  await expect(page.getByLabel('Clinic')).toHaveValue('city-health-clinic')
   await page.getByLabel('Full name').fill('Asha Patel')
-  await page.getByLabel('Phone number').fill('+91 98765 43210')
+  await page.getByLabel('Phone number').fill('9876543210')
   await page.getByRole('button', { name: 'Join queue' }).click()
 
   await expect(page).toHaveURL(/\/waiting\?.*token=MQ-001/)

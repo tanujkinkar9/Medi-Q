@@ -5,6 +5,7 @@ const Queue = require('../models/Queue')
 const {
     getQueue,
     getStaffQueue,
+    callNext,
     updateStatus
 } = require('./queueController')
 
@@ -49,7 +50,7 @@ test('public queue query is clinic-scoped and selects no patient identity fields
 
     assert.equal(res.statusCode, 200)
     assert.equal(queryFilter.clinicId, clinic._id)
-    assert.equal(selectedFields, 'token status -_id')
+    assert.equal(selectedFields, 'token status consultationStartedAt -_id')
     assert.deepEqual(res.body.queue, [{
         token: 'MQ-001',
         status: 'waiting',
@@ -60,6 +61,34 @@ test('public queue query is clinic-scoped and selects no patient identity fields
         'status',
         'token'
     ])
+})
+
+test('calling the next patient persists the consultation start time', async (t) => {
+    const originalExists = Queue.exists
+    const originalFindOneAndUpdate = Queue.findOneAndUpdate
+    let update
+    Queue.exists = async () => null
+    Queue.findOneAndUpdate = async (filter, updateDocument) => {
+        assert.equal(filter.clinicId, 'clinic-a')
+        update = updateDocument
+        return { token: 'MQ-001', status: 'in-consultation' }
+    }
+    t.after(() => {
+        Queue.exists = originalExists
+        Queue.findOneAndUpdate = originalFindOneAndUpdate
+    })
+
+    const res = response()
+    await callNext({
+        user: {
+            clinicId: 'clinic-a',
+            clinic: { timezone: 'Asia/Kolkata' }
+        }
+    }, res)
+
+    assert.equal(res.statusCode, 200)
+    assert.equal(update.$set.status, 'in-consultation')
+    assert.ok(update.$set.consultationStartedAt instanceof Date)
 })
 
 test('staff queue query is scoped to the authenticated clinic', async (t) => {

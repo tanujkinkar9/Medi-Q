@@ -6,13 +6,16 @@ const {
     getServiceDate,
     getNextToken,
     isValidPatient,
+    isValidPhone,
     normalizePhone,
-    canUpdateStatus
+    canUpdateStatus,
+    getRemainingConsultationMinutes
 } = require('../utils/queue')
 
-const publicQueueFields = 'token status -_id'
+const publicQueueFields = 'token status consultationStartedAt -_id'
 const activeStatuses = ['waiting', 'in-consultation']
 const duplicatePhoneMessage = 'An active queue entry already exists for this phone number today.'
+const invalidPhoneMessage = 'Phone number must be exactly 10 digits and start with 6-9.'
 
 const findActiveClinic = (slug) => {
     const query = Clinic.findOne({ slug, status: 'active' })
@@ -41,9 +44,12 @@ const joinQueue = async (req, res, next) => {
         }
 
         const { name, phone } = req.body || {}
+        if (!isValidPhone(phone)) {
+            return res.status(400).json({ message: invalidPhoneMessage })
+        }
         if (!isValidPatient(name, phone)) {
             return res.status(400).json({
-                message: 'Provide a valid patient name and phone number'
+                message: 'Provide a valid patient name'
             })
         }
 
@@ -147,7 +153,7 @@ const getPatientQueueStatus = async (req, res, next) => {
             clinicId: clinic._id,
             serviceDate,
             token
-        }).select('token status createdAt -_id').lean()
+        }).select('token status createdAt consultationStartedAt -_id').lean()
 
         if (!entry) {
             return res.status(404).json({ message: 'Token not found for this clinic today' })
@@ -168,15 +174,33 @@ const getPatientQueueStatus = async (req, res, next) => {
                 status: 'in-consultation',
                 createdAt: { $lt: entry.createdAt }
             })
-            estimatedWaitMinutes = (peopleAhead + consultationsAhead) *
-                clinic.averageConsultationMinutes
+            let consultationWait = 0
+            if (consultationsAhead > 0) {
+                const consultation = await Queue.findOne({
+                    clinicId: clinic._id,
+                    serviceDate,
+                    status: 'in-consultation',
+                    createdAt: { $lt: entry.createdAt }
+                }).select('consultationStartedAt -_id').lean()
+                consultationWait = getRemainingConsultationMinutes(
+                    consultation?.consultationStartedAt,
+                    clinic.averageConsultationMinutes
+                )
+            }
+            estimatedWaitMinutes = peopleAhead * clinic.averageConsultationMinutes +
+                consultationWait
         }
-
         return res.status(200).json({
             token: entry.token,
             status: entry.status,
             peopleAhead,
             estimatedWaitMinutes,
+            ...(entry.status === 'in-consultation' ? {
+                consultationRemainingMinutes: getRemainingConsultationMinutes(
+                    entry.consultationStartedAt,
+                    clinic.averageConsultationMinutes
+                )
+            } : {}),
             averageConsultationMinutes: clinic.averageConsultationMinutes
         })
     } catch (error) {
@@ -216,9 +240,12 @@ const addWalkIn = async (req, res, next) => {
             return res.status(403).json({ message: 'Clinic assignment is required' })
         }
         const { name, phone } = req.body || {}
+        if (!isValidPhone(phone)) {
+            return res.status(400).json({ message: invalidPhoneMessage })
+        }
         if (!isValidPatient(name, phone)) {
             return res.status(400).json({
-                message: 'Provide a valid patient name and phone number'
+                message: 'Provide a valid patient name'
             })
         }
 
@@ -285,7 +312,12 @@ const callNext = async (req, res, next) => {
                 serviceDate,
                 status: 'waiting'
             },
-            { $set: { status: 'in-consultation' } },
+            {
+                $set: {
+                    status: 'in-consultation',
+                    consultationStartedAt: new Date()
+                }
+            },
             { returnDocument: 'after', sort: { createdAt: 1 }, runValidators: true }
         )
         if (!queueEntry) {
@@ -323,6 +355,9 @@ const updateStatus = async (req, res, next) => {
         }
 
         entry.status = nextStatus
+        entry.consultationStartedAt = nextStatus === 'in-consultation'
+            ? new Date()
+            : null
         await entry.save()
         return res.status(200).json({ queueEntry: entry })
     } catch (error) {
