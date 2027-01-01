@@ -68,3 +68,43 @@ test('patient joins a clinic queue and sees a token on the public board', async 
   await expect(page.getByText('MQ-001', { exact: true }).first()).toBeVisible()
   await expect(page.getByText(/estimate uses 15 minutes per patient ahead/i)).toBeVisible()
 })
+
+test('patient sees the clinic break end and no imminent-turn message during a break', async ({ page }) => {
+  const breakUntil = new Date(Date.now() + 10 * 60000).toISOString()
+  await page.route('**/api/clinics/city-health-clinic', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ name: 'City Health Clinic', slug: 'city-health-clinic' })
+    })
+  })
+  await page.route('**/api/clinics/city-health-clinic/queue/MQ-001', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        token: 'MQ-001',
+        status: 'waiting',
+        peopleAhead: 0,
+        estimatedWaitMinutes: 1,
+        clinicBreakUntil: breakUntil,
+        averageConsultationMinutes: 15
+      })
+    })
+  })
+  await page.route('**/api/clinics/city-health-clinic/queue', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        clinicBreakUntil: breakUntil,
+        queue: [{ token: 'MQ-001', status: 'waiting', estimatedWaitMinutes: 1 }]
+      })
+    })
+  })
+
+  await page.goto('/waiting?clinic=city-health-clinic&token=MQ-001')
+
+  await expect(page.getByText(/Doctor is on a break until/i)).toBeVisible()
+  await expect(page.getByText('Your turn can be any time now.')).toHaveCount(0)
+})

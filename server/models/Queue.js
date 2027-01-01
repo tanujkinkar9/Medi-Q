@@ -40,6 +40,10 @@ const queueSchema = new mongoose.Schema({
     },
     consultationStartedAt: {
         type: Date
+    },
+    consultationDoctorId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User'
     }
     
 },{ timestamps: true })

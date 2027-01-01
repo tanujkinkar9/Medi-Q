@@ -9,7 +9,9 @@ const {
     addEstimatedWait,
     normalizePhone,
     isValidPhone,
-    getRemainingConsultationMinutes
+    getRemainingConsultationMinutes,
+    getBreakEndTime,
+    getClinicBreakUntil
 } = require('./queue')
 const { hasValidPasswordLength } = require('./password')
 
@@ -75,6 +77,46 @@ test('an overrun consultation keeps at least one minute remaining', () => {
         11,
         new Date('2026-03-01T10:00:00.000Z')
     ), 1)
+})
+
+test('doctor breaks start at exact server time and contribute to every wait estimate', () => {
+    const now = new Date('2026-03-01T10:00:00.000Z')
+    const breakUntil = getBreakEndTime(15, now)
+    assert.equal(breakUntil.toISOString(), '2026-03-01T10:15:00.000Z')
+    assert.deepEqual(addEstimatedWait([
+        { token: 'MQ-001', status: 'waiting' },
+        { token: 'MQ-002', status: 'waiting' }
+    ], 11, now, breakUntil).map(({ estimatedWaitMinutes }) => estimatedWaitMinutes), [15, 26])
+})
+
+test('ending early and expiry remove break delay from estimates', () => {
+    const now = new Date('2026-03-01T10:15:00.000Z')
+    const endedEarly = getClinicBreakUntil([{ breakUntil: null }], now)
+    const expired = getClinicBreakUntil([
+        { breakUntil: new Date('2026-03-01T10:15:00.000Z') }
+    ], now)
+    assert.equal(endedEarly, null)
+    assert.equal(expired, null)
+    assert.deepEqual(addEstimatedWait([
+        { token: 'MQ-001', status: 'waiting' }
+    ], 11, now, expired).map(({ estimatedWaitMinutes }) => estimatedWaitMinutes), [0])
+})
+
+test('a break delays estimates only when every active doctor is away', () => {
+    const now = new Date('2026-03-01T10:00:00.000Z')
+    const oneDoctorAvailable = getClinicBreakUntil([
+        { breakUntil: new Date('2026-03-01T10:20:00.000Z') },
+        { breakUntil: null }
+    ], now)
+    const firstDoctorBack = getClinicBreakUntil([
+        { breakUntil: new Date('2026-03-01T10:20:00.000Z') },
+        { breakUntil: new Date('2026-03-01T10:10:00.000Z') }
+    ], now)
+    assert.equal(oneDoctorAvailable, null)
+    assert.equal(firstDoctorBack.toISOString(), '2026-03-01T10:10:00.000Z')
+    assert.deepEqual(addEstimatedWait([
+        { token: 'MQ-001', status: 'waiting' }
+    ], 11, now, firstDoctorBack).map(({ estimatedWaitMinutes }) => estimatedWaitMinutes), [10])
 })
 
 test('queue transitions allow normal progress and reject reopening completed tokens', () => {

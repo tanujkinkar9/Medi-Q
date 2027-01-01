@@ -175,11 +175,59 @@ test('active phone numbers are unique per clinic and day, with confirmed staff o
         role: 'clinic-admin',
         clinicId: clinic._id
     })
+    const doctor = await User.create({
+        name: 'Clinic Doctor',
+        email: 'queue-doctor@example.com',
+        password: 'not-used-by-token-test',
+        role: 'doctor',
+        clinicId: clinic._id
+    })
+    const secondDoctor = await User.create({
+        name: 'Second Clinic Doctor',
+        email: 'queue-doctor-two@example.com',
+        password: 'not-used-by-token-test',
+        role: 'doctor',
+        clinicId: clinic._id
+    })
+    const doctorAuthCookie = `token=${jwt.sign(
+        { id: doctor._id.toString(), role: doctor.role },
+        process.env.JWT_SECRET,
+        { algorithm: 'HS256' }
+    )}`
     const adminAuthCookie = `token=${jwt.sign(
         { id: clinicAdmin._id.toString(), role: clinicAdmin.role },
         process.env.JWT_SECRET,
         { algorithm: 'HS256' }
     )}`
+    const breakStart = await request(app)
+        .post('/api/queue/break')
+        .set('Cookie', doctorAuthCookie)
+        .set('Origin', 'http://localhost:5173')
+        .send({ durationMinutes: 15 })
+    assert.equal(breakStart.status, 200)
+    assert.ok(Math.abs(
+        new Date(breakStart.body.breakUntil).getTime() - Date.now() - 15 * 60000
+    ) < 2000)
+    assert.equal((await User.findById(doctor._id).lean()).breakUntil.getTime(),
+        new Date(breakStart.body.breakUntil).getTime())
+    const oneOfTwoDoctorsOnBreak = await request(app)
+        .get(`/api/clinics/${clinic.slug}/queue`)
+    assert.equal(oneOfTwoDoctorsOnBreak.body.clinicBreakUntil, null)
+    const endedEarly = await request(app)
+        .delete('/api/queue/break')
+        .set('Cookie', doctorAuthCookie)
+        .set('Origin', 'http://localhost:5173')
+    assert.equal(endedEarly.status, 200)
+    assert.equal(endedEarly.body.breakUntil, null)
+    assert.equal((await User.findById(doctor._id).lean()).breakUntil, null)
+    for (const durationMinutes of [0, 181, 1.5]) {
+        const invalidBreak = await request(app)
+            .post('/api/queue/break')
+            .set('Cookie', doctorAuthCookie)
+            .set('Origin', 'http://localhost:5173')
+            .send({ durationMinutes })
+        assert.equal(invalidBreak.status, 400)
+    }
     const walkInUrl = '/api/queue/walk-in'
     const unconfirmedWalkIn = await request(app)
         .post(walkInUrl)
@@ -257,6 +305,34 @@ test('active phone numbers are unique per clinic and day, with confirmed staff o
         .send({ averageConsultationMinutes: 10 })
     assert.equal(invalidSettings.status, 400)
 
+    const firstBreakUntil = new Date(Date.now() + 30 * 60000)
+    const secondBreakUntil = new Date(Date.now() + 10 * 60000)
+    await User.updateOne({ _id: doctor._id }, { $set: { breakUntil: firstBreakUntil } })
+    await User.updateOne({ _id: secondDoctor._id }, { $set: { breakUntil: secondBreakUntil } })
+    const bothDoctorsOnBreak = await request(app)
+        .get(`/api/clinics/${clinic.slug}/queue`)
+    assert.equal(new Date(bothDoctorsOnBreak.body.clinicBreakUntil).getTime(),
+        secondBreakUntil.getTime())
+    await User.updateOne({ _id: doctor._id }, { $unset: { breakUntil: 1 } })
+    await User.updateOne({ _id: secondDoctor._id }, { $unset: { breakUntil: 1 } })
+
+    await User.updateOne({ _id: doctor._id }, {
+        $set: { breakUntil: new Date(Date.now() + 5 * 60000) }
+    })
+    const calledNext = await request(app)
+        .post('/api/queue/next')
+        .set('Cookie', doctorAuthCookie)
+        .set('Origin', 'http://localhost:5173')
+    assert.equal(calledNext.status, 200)
+    assert.equal(calledNext.body.queueEntry.consultationDoctorId, doctor._id.toString())
+    assert.equal((await User.findById(doctor._id).lean()).breakUntil, null)
+    const completedCalledNext = await request(app)
+        .patch(`/api/queue/${calledNext.body.queueEntry._id}/status`)
+        .set('Cookie', doctorAuthCookie)
+        .set('Origin', 'http://localhost:5173')
+        .send({ status: 'done' })
+    assert.equal(completedCalledNext.status, 200)
+
     await Queue.updateMany({
         clinicId: clinic._id,
         serviceDate,
@@ -274,7 +350,8 @@ test('active phone numbers are unique per clinic and day, with confirmed staff o
             token: 'MQ-900',
             status: 'in-consultation',
             createdAt: new Date(baseTime - 3000),
-            consultationStartedAt: new Date(Date.now() - 10 * 60000)
+            consultationStartedAt: new Date(Date.now() - 10 * 60000),
+            consultationDoctorId: doctor._id
         },
         {
             clinicId: clinic._id,
@@ -300,8 +377,26 @@ test('active phone numbers are unique per clinic and day, with confirmed staff o
         }
     ])
 
+    const secondDoctorBreak = await request(app)
+        .post('/api/queue/break')
+        .set('Cookie', `token=${jwt.sign(
+            { id: secondDoctor._id.toString(), role: secondDoctor.role },
+            process.env.JWT_SECRET,
+            { algorithm: 'HS256' }
+        )}`)
+        .set('Origin', 'http://localhost:5173')
+        .send({ durationMinutes: 10 })
+    assert.equal(secondDoctorBreak.status, 200)
+    const ownConsultationBreak = await request(app)
+        .post('/api/queue/break')
+        .set('Cookie', doctorAuthCookie)
+        .set('Origin', 'http://localhost:5173')
+        .send({ durationMinutes: 15 })
+    assert.equal(ownConsultationBreak.status, 409)
+
     const publicQueue = await request(app).get(`/api/clinics/${clinic.slug}/queue`)
     assert.equal(publicQueue.status, 200)
+    assert.equal(publicQueue.body.clinicBreakUntil, null)
     assert.deepEqual(publicQueue.body.queue.map((entry) => entry.estimatedWaitMinutes), [0, 1, 12])
     assert.equal(publicQueue.body.queue[0].consultationRemainingMinutes, 1)
     assert.equal(publicQueue.body.queue[0].consultationStartedAt, undefined)
@@ -318,5 +413,5 @@ test('active phone numbers are unique per clinic and day, with confirmed staff o
         .get('/api/queue/staff')
         .set('Cookie', authCookie)
     assert.equal(staffQueue.status, 200)
-    assert.deepEqual(staffQueue.body.map((entry) => entry.estimatedWaitMinutes), [0, 1, 12])
+    assert.deepEqual(staffQueue.body.queue.map((entry) => entry.estimatedWaitMinutes), [0, 1, 12])
 })
